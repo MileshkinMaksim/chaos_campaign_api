@@ -3,7 +3,13 @@ from app.schemas.pilot import NamedPilot, SkillUpgrade, EdgeUpgrade, AbilityUpgr
 from app.schemas.force import Faction, UnitStatus, WeightClass, MechUnit, ForceCreate, ForceResponse, AssignPilotRequest
 from app.schemas.contract import CommandRights, SalvageRights, ContractTerms, ContractNegotiationOffer, ContractResponse
 from app.schemas.track import PilotTrackPerformance, TrackCompletionRequest, XPAllocationResult, TrackCompletionResponse
-from app.schemas.logistics import RepairRequest, ScrapUnitRequest, PurchaseUnitRequest, RATRollQuery
+from app.schemas.logistics import (
+    RepairRequest,
+    RearmRequest,
+    SalvageItemInput,
+    SalvageResolutionRequest,
+    RansomUnitRequest,
+)
 from app.schemas.generator import ContractGenerateRequest
 
 __all__ = [
@@ -12,6 +18,6 @@ __all__ = [
     "Faction", "UnitStatus", "WeightClass", "MechUnit", "ForceCreate", "ForceResponse", "AssignPilotRequest",
     "CommandRights", "SalvageRights", "ContractTerms", "ContractNegotiationOffer", "ContractResponse",
     "PilotTrackPerformance", "TrackCompletionRequest", "XPAllocationResult", "TrackCompletionResponse",
-    "RepairRequest", "ScrapUnitRequest", "PurchaseUnitRequest", "RATRollQuery",
+    "RepairRequest", "RearmRequest", "SalvageItemInput", "SalvageResolutionRequest", "RansomUnitRequest",
     "ContractGenerateRequest",
 ]

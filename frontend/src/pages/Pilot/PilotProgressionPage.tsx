@@ -17,7 +17,8 @@ import {
   ChevronLeft, 
   Sparkles, 
   PlusCircle, 
-  CheckCircle2 
+  CheckCircle2,
+  RotateCcw,
 } from 'lucide-react';
 
 const PRESET_ABILITIES = [
@@ -51,6 +52,23 @@ export const PilotProgressionPage: React.FC = () => {
       setCustomAbility('');
     },
   });
+
+  const resetMutation = useMutation({
+    mutationFn: () => pilotsApi.resetPilot(id!),
+    onSuccess: (updatedPilot) => {
+      queryClient.setQueryData(['pilot', id], updatedPilot);
+      if (updatedPilot.force_id) {
+        queryClient.invalidateQueries({ queryKey: ['force', updatedPilot.force_id] });
+      }
+      setSelectedAbility('');
+      setCustomAbility('');
+    },
+    onError: (err: any) => {
+      const detail = err?.response?.data?.detail;
+      alert(typeof detail === 'string' ? detail : 'Не удалось сбросить прокачку пилота');
+    },
+  });
+
 
   if (isLoading) {
     return (
@@ -95,6 +113,19 @@ export const PilotProgressionPage: React.FC = () => {
     });
   };
 
+  
+  const spentXp = pilot.total_xp_earned - pilot.experience_points;
+
+  const handleReset = () => {
+    if (
+      window.confirm(
+        `Сбросить всю прокачку пилота ${pilot.name} до стартового состояния и вернуть ${spentXp} XP в свободный пул?`
+      )
+    ) {
+      resetMutation.mutate();
+    }
+  };
+
   return (
     <div className="min-h-screen bg-bt-bg text-white flex flex-col items-center p-6">
       <div className="w-full max-w-5xl space-y-6">
@@ -118,8 +149,8 @@ export const PilotProgressionPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Баланс XP */}
-          <div className="flex items-center gap-3">
+          {/* Баланс XP и кнопка сброса */}
+          <div className="flex flex-wrap items-center gap-3">
             <div className="bg-slate-900 border border-bt-amber/40 px-4 py-2 rounded-lg flex items-center gap-2">
               <Zap className="w-5 h-5 text-bt-amber animate-pulse" />
               <div>
@@ -143,6 +174,20 @@ export const PilotProgressionPage: React.FC = () => {
                 </span>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={handleReset}
+              disabled={spentXp <= 0 || pilot.is_dead || resetMutation.isPending}
+              title={
+                spentXp > 0
+                  ? `Вернуть ${spentXp} потраченных XP и сбросить навыки`
+                  : 'Нет потраченных очков опыта для сброса'
+              }
+              className="px-4 py-2.5 bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 font-bold text-xs rounded-lg transition-colors disabled:opacity-30 disabled:cursor-not-allowed flex items-center gap-2"
+            >
+              <RotateCcw className="w-4 h-4 text-rose-400" />
+              {resetMutation.isPending ? 'Сброс...' : `Сбросить (+${spentXp} XP)`}
+            </button>
           </div>
         </div>
 

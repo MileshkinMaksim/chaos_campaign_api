@@ -63,22 +63,3 @@ async def get_current_user(
 
     return user
 
-
-async def verify_force_ownership(
-    force_id: str,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> ForceModel:
-    stmt = (
-        select(ForceModel)
-        .where(ForceModel.id == force_id, ForceModel.owner_id == current_user.id)
-        .options(selectinload(ForceModel.units), selectinload(ForceModel.pilots))
-    )
-    result = await db.execute(stmt)
-    force = result.scalar_one_or_none()
-    if not force:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Отряд не найден или доступ запрещен",
-        )
-    return force

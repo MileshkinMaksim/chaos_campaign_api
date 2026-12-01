@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.db.database import engine, Base
 from app.core.exceptions import (
+    ChaosCampaignException,
     InsufficientXPError,
     InsufficientSupportPointsError,
     ReputationRequirementNotMetError,
@@ -45,6 +46,17 @@ async def add_process_time_header(request: Request, call_next):
     process_time = time.time() - start_time
     response.headers["X-Process-Time"] = str(process_time)
     return response
+
+@app.exception_handler(ChaosCampaignException)
+async def chaos_campaign_exception_handler(request: Request, exc: ChaosCampaignException):
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content={
+            "detail": exc.message,
+            "error_code": exc.code,
+            **exc.extra,
+        },
+    )
 
 
 @app.exception_handler(InsufficientXPError)

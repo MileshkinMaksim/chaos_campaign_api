@@ -1,6 +1,6 @@
 import json
 from typing import Any, Dict, List
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Path, UploadFile, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -99,14 +99,7 @@ async def get_my_forces(
         .order_by(ForceModel.id.desc())
     )
     result = await db.execute(stmt)
-    forces = result.scalars().all()
-
-    if not forces:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="У текущего пользователя еще нет созданного отряда"
-        )
-    return forces
+    return list(result.scalars().all())
 
 
 @router.post("/", response_model=ForceResponse, status_code=status.HTTP_201_CREATED, summary="Создание нового отряда")

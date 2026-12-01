@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.database import get_db
 from app.db.models.force import ForceModel
 from app.db.models.user import UserModel
+from app.db.models.pilot import PilotModel
 from app.dependencies.auth import get_current_user
 
 
@@ -39,3 +40,21 @@ async def verify_force_ownership(
         )
 
     return force
+
+async def verify_pilot_ownership(
+    pilot_id: str,
+    current_user: UserModel = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PilotModel:
+    stmt = (
+        select(PilotModel)
+        .join(ForceModel, PilotModel.force_id == ForceModel.id)
+        .where(PilotModel.id == pilot_id, ForceModel.owner_id == current_user.id)
+    )
+    pilot = (await db.execute(stmt)).scalar_one_or_none()
+    if not pilot:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Пилот не найден или доступ запрещён",
+        )
+    return pilot

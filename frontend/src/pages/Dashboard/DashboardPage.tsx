@@ -154,10 +154,11 @@ export const DashboardPage: React.FC = () => {
       </header>
 
       {/* Быстрое меню навигации по разделам */}
-      <nav className="bg-slate-900/60 border-b border-bt-border px-6 py-2 flex gap-4 text-xs font-bold uppercase tracking-wider overflow-x-auto">
+      <nav className="bg-slate-900/60 border-b border-bt-border px-6 py-2.5 flex items-center gap-6 overflow-x-auto">
         <button
+          type="button"
           onClick={() => setActiveTab('mechs')}
-          className={`pb-1 transition-colors border-b-2 ${
+          className={`text-xs font-bold uppercase tracking-wider pb-1 border-b-2 transition-colors whitespace-nowrap ${
             activeTab === 'mechs'
               ? 'text-bt-amber border-bt-amber'
               : 'text-slate-400 hover:text-white border-transparent'
@@ -165,9 +166,11 @@ export const DashboardPage: React.FC = () => {
         >
           Обзор отряда
         </button>
+
         <button
+          type="button"
           onClick={() => setActiveTab('pilots')}
-          className={`pb-1 transition-colors border-b-2 ${
+          className={`text-xs font-bold uppercase tracking-wider pb-1 border-b-2 transition-colors whitespace-nowrap ${
             activeTab === 'pilots'
               ? 'text-bt-amber border-bt-amber'
               : 'text-slate-400 hover:text-white border-transparent'
@@ -175,24 +178,20 @@ export const DashboardPage: React.FC = () => {
         >
           Прокачка пилотов
         </button>
-        <button
-          onClick={() => alert("Раздел 'Контракты' появится на Шаге 6")}
-          className="text-slate-500 hover:text-slate-400 transition-colors pb-1 border-b-2 border-transparent"
+
+        <Link
+          to={`/forces/${id}/contracts`}
+          className="text-xs font-bold uppercase tracking-wider pb-1 border-b-2 border-transparent text-slate-400 hover:text-white transition-colors whitespace-nowrap"
         >
           Контракты
-        </button>
-        <button
-          onClick={() => alert("Раздел 'Миссии' появится на Шаге 7")}
-          className="text-slate-500 hover:text-slate-400 transition-colors pb-1 border-b-2 border-transparent"
+        </Link>
+
+        <Link
+          to={`/forces/${id}/active-contract`}
+          className="text-xs font-bold uppercase tracking-wider pb-1 border-b-2 border-transparent text-slate-400 hover:text-white transition-colors whitespace-nowrap"
         >
-          Миссии
-        </button>
-        <button
-          onClick={() => alert("Раздел 'Логистика' появится на Шаге 8")}
-          className="text-slate-500 hover:text-slate-400 transition-colors pb-1 border-b-2 border-transparent"
-        >
-          Логистика
-        </button>
+          Ход контракта / Миссии
+        </Link>
       </nav>
 
       {/* Основной контент Дашборда */}

@@ -1,13 +1,9 @@
-from fastapi import Request, status
-from fastapi.responses import JSONResponse
-
-
 class ChaosCampaignException(Exception):
-    """Базовое исключение бизнес-логики Chaos Campaign."""
-    def __init__(self, message: str, code: str):
+    def __init__(self, message: str, code: str, extra: dict | None = None):
         self.message = message
         self.code = code
-
+        self.extra = extra or {}
+        super().__init__(self.message)
 
 class InsufficientSupportPointsError(Exception):
     """Исключение при нехватке Support Points (SP)."""
@@ -31,22 +27,12 @@ class InsufficientXPError(Exception):
         self.message = f"Недостаточно XP: требуется {required}, доступно {available}"
         super().__init__(self.message)
 
-class ReputationRequirementNotMetError(Exception):
-    """Исключение при недостаточной репутации для контракта."""
+class ReputationRequirementNotMetError(ChaosCampaignException):
     def __init__(self, required: int, current: int):
         self.required = required
         self.current = current
-        self.message = f"Недостаточный уровень репутации: требуется {required}, текущая {current}"
-        super().__init__(self.message)
-
-
-async def chaos_campaign_exception_handler(request: Request, exc: ChaosCampaignException) -> JSONResponse:
-    """Глобальный обработчик кастомных ошибок кампании."""
-    return JSONResponse(
-        status_code=status.HTTP_400_BAD_REQUEST,
-        content={
-            "error_code": exc.code,
-            "message": exc.message,
-            "path": request.url.path
-        }
-    )
+        super().__init__(
+            message=f"Недостаточный уровень репутации: требуется {required}, текущая {current}",
+            code="REPUTATION_REQUIREMENT_NOT_MET",
+            extra={"required_reputation": required, "current_reputation": current},
+        )

@@ -37,8 +37,12 @@ class ForceService:
                 name=name,
                 gunnery=4,
                 piloting=5,
+                edge_points=1,
+                base_gunnery=4,
+                base_piloting=5,
+                base_edge_points=1,
                 experience_points=150,
-                total_xp_earned=150
+                total_xp_earned=150,
             )
             db.add(pilot)
             pilots.append(pilot)
@@ -72,8 +76,6 @@ class ForceService:
         result = await db.execute(stmt)
         return result.scalar_one()
 
-    create_starting_force = create_force
-
     @classmethod
     async def assign_pilot_to_unit(
         cls, db: AsyncSession, force: ForceModel, unit_id: str, pilot_id: str | None
@@ -87,6 +89,11 @@ class ForceService:
             pilot = next((p for p in force.pilots if p.id == pilot_id), None)
             if not pilot:
                 raise ValueError("Пилот не найден в составе этого отряда")
+            if pilot.is_dead:
+                raise ValueError("Невозможно назначить погибшего пилота на мех")
+            for u in force.units:
+                if u.assigned_pilot_id == pilot.id and u.id != unit.id:
+                    u.assigned_pilot_id = None
             unit.assigned_pilot_id = pilot.id
         else:
             unit.assigned_pilot_id = None

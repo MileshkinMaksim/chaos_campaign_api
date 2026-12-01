@@ -1,26 +1,30 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useParams, Link } from 'react-router-dom';
-import { contractsApi} from '../../api/services';
-import type { ContractResponse, ContractTerms } from '../../api/services';
-import { forcesApi } from '../../api/services';
+import { useParams, Link, useNavigate } from 'react-router-dom';
+import { contractsApi, forcesApi } from '../../api/services';
+import type { ContractResponse, ContractTerms } from '../../types';
 import { ContractNegotiationModal } from '../../components/domain/ContractNegotiationModal';
-import { 
+import {
   FileText,
-  Lock, 
-  CheckCircle2, 
-  PlusCircle, 
+  CheckCircle2,
+  PlusCircle,
   ChevronLeft,
-  Filter, 
-  Handshake, 
-  PenTool 
+  Filter,
+  Handshake,
+  PenTool,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 export const ContractsPage: React.FC = () => {
   const { forceId } = useParams<{ forceId?: string }>();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
+
   const [selectedEmployer, setSelectedEmployer] = useState<string>('');
   const [negotiatingContract, setNegotiatingContract] = useState<ContractResponse | null>(null);
+  const [negotiatedOffers, setNegotiatedOffers] = useState<
+    Record<string, { scale: number; terms: ContractTerms }>
+  >({});
 
   // Загрузка активного отряда
   const { data: force } = useQuery({
@@ -29,28 +33,71 @@ export const ContractsPage: React.FC = () => {
     enabled: !!forceId,
   });
 
+  const { data: activeContract } = useQuery({
+  queryKey: ['active-contract', forceId],
+  queryFn: () => contractsApi.getActiveContract(forceId!),
+  enabled: !!forceId,
+});
+
   // Загрузка доступных контрактов
-  const { data: contracts = [], isLoading, refetch } = useQuery({
+  const {
+    data: contracts = [],
+    isLoading,
+    refetch,
+  } = useQuery({
     queryKey: ['contracts', selectedEmployer],
-    queryFn: () => contractsApi.getAvailableContracts(selectedEmployer ? { employer: selectedEmployer } : undefined),
+    queryFn: () =>
+      contractsApi.getAvailableContracts(
+        selectedEmployer ? { employer: selectedEmployer } : undefined
+      ),
   });
 
   // Мутация переговоров
   const negotiateMutation = useMutation({
-    mutationFn: ({ contractId, terms }: { contractId: string; terms: ContractTerms }) =>
-      contractsApi.negotiateContract(contractId, { requested_terms: terms }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['contracts'] });
+    mutationFn: ({
+      contractId,
+      scale,
+      terms,
+    }: {
+      contractId: string;
+      scale: number;
+      terms: ContractTerms;
+    }) =>
+      contractsApi.negotiateContract(contractId, forceId!, {
+        scale,
+        requested_terms: terms,
+      }),
+    onSuccess: (_data, variables) => {
+      setNegotiatedOffers((prev) => ({
+        ...prev,
+        [variables.contractId]: {
+          scale: variables.scale,
+          terms: variables.terms,
+        },
+      }));
+      queryClient.invalidateQueries({ queryKey: ['track-logs', forceId] });
     },
   });
 
   // Мутация подписания контракта
   const signMutation = useMutation({
-    mutationFn: (contractId: string) => contractsApi.signContract(contractId, forceId!),
+    mutationFn: (contractId: string) => {
+      const offer = negotiatedOffers[contractId];
+      return contractsApi.signContract(
+        contractId,
+        forceId!,
+        offer ? { scale: offer.scale, negotiated_terms: offer.terms } : { scale: 1 }
+      );
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['contracts'] });
       queryClient.invalidateQueries({ queryKey: ['force', forceId] });
-      alert('Контракт успешно подписан!');
+      queryClient.invalidateQueries({ queryKey: ['active-contract', forceId] });
+      navigate(`/forces/${forceId}/active-contract`);
+    },
+    onError: (err: any) => {
+      const detail = err?.response?.data?.detail;
+      alert(typeof detail === 'string' ? detail : 'Не удалось подписать контракт');
     },
   });
 
@@ -62,7 +109,7 @@ export const ContractsPage: React.FC = () => {
     },
   });
 
-  const userReputation = force?.reputation_score || 1;
+  const userReputation = force?.reputation_score ?? 1;
 
   return (
     <div className="min-h-screen bg-bt-bg text-white flex flex-col font-sans">
@@ -79,7 +126,7 @@ export const ContractsPage: React.FC = () => {
           <div>
             <h1 className="text-xl font-bold uppercase tracking-wide">Доска Контрактов</h1>
             <p className="text-xs text-slate-400">
-              Выбор военных заказов в секторе Draconis Reach[cite: 2]
+              Выбор военных заказов в секторе Draconis Reach
             </p>
           </div>
         </div>
@@ -105,10 +152,13 @@ export const ContractsPage: React.FC = () => {
             onChange={(e) => setSelectedEmployer(e.target.value)}
             className="bg-slate-900 border border-bt-border rounded px-3 py-1 text-xs text-white focus:outline-none focus:border-bt-amber"
           >
-            <option value="">Все фракции</option>
+            <option value="">Все фракции и наниматели</option>
             <option value="Draconis Combine">Draconis Combine</option>
             <option value="Federated Suns">Federated Suns</option>
-            <option value="Mercenary">Mercenary Market</option>
+            <option value="Raven Alliance">Raven Alliance</option>
+            <option value="Clan Sea Fox">Clan Sea Fox</option>
+            <option value="Republic of the Sphere">Republic of the Sphere</option>
+            <option value="Mercenary">Mercenary</option>
           </select>
         </div>
 
@@ -139,7 +189,8 @@ export const ContractsPage: React.FC = () => {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {contracts.map((contract) => {
-              const meetsReputation = userReputation >= contract.required_reputation;
+              const negotiated = negotiatedOffers[contract.id];
+              const displayTerms = negotiated?.terms ?? contract.terms;
 
               return (
                 <div
@@ -147,73 +198,121 @@ export const ContractsPage: React.FC = () => {
                   className="bg-bt-card border border-bt-border rounded-lg p-5 flex flex-col justify-between space-y-4 shadow-xl"
                 >
                   <div>
-                    {/* Заголовок и индикатор репутации */}
-                    <div className="flex justify-between items-start mb-2">
+                    {/* Заголовок и статус */}
+                    <div className="flex justify-between items-start gap-2 mb-2">
                       <div>
                         <h3 className="font-bold text-white text-base">{contract.title}</h3>
-                        <p className="text-xs font-mono text-bt-amber">{contract.location_hot_spot}</p>
+                        <p className="text-xs font-mono text-bt-amber">
+                          {contract.location_hot_spot} • {contract.primary_terrain}
+                        </p>
                       </div>
-                      {meetsReputation ? (
-                        <span className="flex items-center gap-1 text-[10px] bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 font-bold px-2 py-0.5 rounded" title="Репутация подходит">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Доступен
+                      {negotiated ? (
+                        <span className="flex items-center gap-1 text-[10px] bg-amber-950/80 border border-bt-amber/40 text-bt-amber font-bold px-2 py-0.5 rounded flex-shrink-0">
+                          <SlidersHorizontal className="w-3 h-3" /> Scale {negotiated.scale}
                         </span>
                       ) : (
-                        <span className="flex items-center gap-1 text-[10px] bg-red-950/80 border border-bt-red/40 text-red-300 font-bold px-2 py-0.5 rounded" title="Недостаточно репутации">
-                          <Lock className="w-3.5 h-3.5" /> Rep {contract.required_reputation}
+                        <span className="flex items-center gap-1 text-[10px] bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 font-bold px-2 py-0.5 rounded flex-shrink-0">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Доступен
                         </span>
                       )}
                     </div>
 
-                    {/* Фракции */}
-                    <div className="text-xs text-slate-400 space-y-0.5 my-3 bg-slate-900/60 p-2.5 rounded border border-bt-border/40">
+                    {/* Параметры операции */}
+                    <div className="text-xs text-slate-400 space-y-1 my-3 bg-slate-900/60 p-2.5 rounded border border-bt-border/40">
                       <div>
-                        <span className="text-slate-500 font-bold uppercase text-[10px]">Наниматель:</span>{' '}
+                        <span className="text-slate-500 font-bold uppercase text-[10px]">
+                          Наниматель:
+                        </span>{' '}
                         <span className="text-slate-200">{contract.employer}</span>
                       </div>
-                      <div>
-                        <span className="text-slate-500 font-bold uppercase text-[10px]">Противник:</span>{' '}
-                        <span className="text-bt-red">{contract.target_faction}</span>
+                      <div className="flex justify-between">
+                        <span>
+                          <span className="text-slate-500 font-bold uppercase text-[10px]">
+                            Тип:
+                          </span>{' '}
+                          <span className="text-slate-200">{contract.action_type}</span>
+                        </span>
+                        <span className="font-mono text-slate-300">
+                          {contract.length_months} мес. / {contract.intensity_tracks} трек.
+                        </span>
                       </div>
                     </div>
 
-                    {/* Финансовые условия */}
-                    <div className="grid grid-cols-2 gap-2 bg-slate-900 p-3 rounded border border-bt-border/50 text-xs text-center font-mono my-3">
+                    {/* Бриффинг контракта */}
+                    {contract.briefing && (
+                      <div className="bg-slate-900/50 border-l-2 border-bt-amber px-3 py-2 rounded-r text-xs text-slate-300 leading-relaxed">
+                        <span className="text-[10px] uppercase font-bold text-bt-amber block mb-0.5">
+                          Briefing
+                        </span>
+                        {contract.briefing}
+                      </div>
+                    )}
+
+                    {/* Сетка всех 5 условий контракта */}
+                    <div className="grid grid-cols-5 gap-1.5 bg-slate-900 p-2.5 rounded-lg border border-bt-border/50 text-center font-mono text-xs">
                       <div>
-                        <span className="text-slate-500 block text-[9px] uppercase font-sans">Выплата</span>
-                        <span className="text-bt-amber font-bold">{contract.terms.base_payment_sp} SP</span>
+                        <span className="text-slate-500 block text-[9px] uppercase font-sans">Base Pay</span>
+                        <span className="text-bt-amber font-bold">{displayTerms.base_payment_percent}%</span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[9px] uppercase font-sans">Оверхед</span>
-                        <span className="text-white font-bold">{contract.terms.overhead_sp} SP</span>
+                        <span className="text-slate-500 block text-[9px] uppercase font-sans">Command</span>
+                        <span className="text-white text-[11px]">{displayTerms.command_rights}</span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[9px] uppercase font-sans">Командование</span>
-                        <span className="text-slate-300 text-[10px] font-sans">{contract.terms.command_rights}</span>
+                        <span className="text-slate-500 block text-[9px] uppercase font-sans">Salvage</span>
+                        <span className="text-white text-[11px]">
+                          {displayTerms.salvage_rights} ({displayTerms.salvage_rights_percent}%)
+                        </span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[9px] uppercase font-sans">Трофеи</span>
-                        <span className="text-slate-300 text-[10px] font-sans">{contract.terms.salvage_rights}</span>
+                        <span className="text-slate-500 block text-[9px] uppercase font-sans">Support</span>
+                        <span className="text-emerald-300 font-bold text-[11px]">
+                          {displayTerms.support_rights} {displayTerms.support_rights_percent}%
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[9px] uppercase font-sans">Transport</span>
+                        <span className="text-white text-[11px]">{displayTerms.transport_coverage_percent}%</span>
                       </div>
                     </div>
+
+                    {/* Особые правила и условия победы */}
+                    {contract.special_rules && Object.keys(contract.special_rules).length > 0 && (
+                      <div className="bg-slate-900/40 border border-bt-border/40 rounded p-2.5 text-[11px] text-slate-300 space-y-1 max-h-32 overflow-y-auto">
+                        <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                          Special Rules & Victory Conditions
+                        </span>
+                        {Object.entries(contract.special_rules).map(([key, val]) => (
+                          <div key={key}>
+                            <strong className="text-bt-amber uppercase">{key}: </strong>
+                            <span>{String(val)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Кнопки действий */}
                   <div className="pt-3 border-t border-bt-border/60 flex items-center gap-2">
-                    <button
-                      onClick={() => setNegotiatingContract(contract)}
-                      className="flex-1 flex items-center justify-center gap-1 bg-slate-800 hover:bg-slate-700 border border-bt-border text-slate-200 font-bold py-2 rounded text-xs transition-colors"
-                    >
-                      <Handshake className="w-3.5 h-3.5 text-bt-amber" /> Переговоры
-                    </button>
-
                     {forceId && (
-                      <button
-                        onClick={() => signMutation.mutate(contract.id)}
-                        disabled={!meetsReputation || contract.is_signed || signMutation.isPending}
-                        className="flex-1 flex items-center justify-center gap-1 bg-bt-amber hover:bg-amber-600 text-slate-950 font-bold py-2 rounded text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                      >
-                        <PenTool className="w-3.5 h-3.5" /> {contract.is_signed ? 'Подписан' : 'Подписать'}
-                      </button>
+                      <>
+                        <button
+                          onClick={() => setNegotiatingContract(contract)}
+                          className="flex-1 flex items-center justify-center gap-1 bg-slate-800 hover:bg-slate-700 border border-bt-border text-slate-200 font-bold py-2 rounded text-xs transition-colors"
+                        >
+                          <Handshake className="w-3.5 h-3.5 text-bt-amber" /> Переговоры
+                        </button>
+
+                        <button
+                          onClick={() => signMutation.mutate(contract.id)}
+                          disabled={contract.is_signed || !!activeContract || signMutation.isPending}
+                          title={activeContract ? 'У отряда уже есть активный контракт' : undefined}
+                          className="flex-1 flex items-center justify-center gap-1 bg-bt-amber hover:bg-amber-600 text-slate-950 font-bold py-2 rounded text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <PenTool className="w-3.5 h-3.5" />{' '}
+                          {contract.is_signed ? 'Подписан' : activeContract ? 'Занято' : 'Подписать'}
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -224,16 +323,17 @@ export const ContractsPage: React.FC = () => {
       </main>
 
       {/* Модалка переговоров */}
-      {negotiatingContract && (
+      {negotiatingContract && forceId && (
         <ContractNegotiationModal
           contract={negotiatingContract}
           userReputation={userReputation}
           isOpen={!!negotiatingContract}
           onClose={() => setNegotiatingContract(null)}
           isPending={negotiateMutation.isPending}
-          onNegotiate={async (terms) => {
+          onConfirmTerms={async (scale, terms) => {
             await negotiateMutation.mutateAsync({
               contractId: negotiatingContract.id,
+              scale,
               terms,
             });
           }}
