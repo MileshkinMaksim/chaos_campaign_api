@@ -37,8 +37,12 @@ class ForceService:
                 name=name,
                 gunnery=4,
                 piloting=5,
+                edge_points=1,
+                base_gunnery=4,
+                base_piloting=5,
+                base_edge_points=1,
                 experience_points=150,
-                total_xp_earned=150
+                total_xp_earned=150,
             )
             db.add(pilot)
             pilots.append(pilot)
@@ -72,8 +76,6 @@ class ForceService:
         result = await db.execute(stmt)
         return result.scalar_one()
 
-    create_starting_force = create_force
-
     @classmethod
     async def assign_pilot_to_unit(
         cls, db: AsyncSession, force: ForceModel, unit_id: str, pilot_id: str | None
@@ -92,8 +94,14 @@ class ForceService:
             unit.assigned_pilot_id = None
 
         await db.commit()
-        await db.refresh(force)
-        return force
+
+        stmt = (
+            select(ForceModel)
+            .where(ForceModel.id == force.id)
+            .options(selectinload(ForceModel.units), selectinload(ForceModel.pilots))
+            .execution_options(populate_existing=True)
+        )
+        return (await db.execute(stmt)).scalar_one()
 
     @classmethod
     async def delete_force(cls, db: AsyncSession, force: ForceModel) -> None:

@@ -15,9 +15,11 @@ class Faction(str, Enum):
 
 class UnitStatus(str, Enum):
     OPERATIONAL = "Operational"
-    DAMAGED = "Damaged"
+    ARMOR_DAMAGE = "Armor damage"
+    STRUCTURE_DAMAGE = "Structure damage"
+    CRIPPLED = "Crippled"
     DESTROYED = "Destroyed"
-    TRULY_DESTROYED = "Truly Destroyed"
+    TRULY_DESTROYED = "Truly destroyed"
 
 
 class WeightClass(str, Enum):
@@ -35,7 +37,8 @@ class MechUnit(BaseModel):
     tonnage: int
     weight_class: WeightClass
     bv2: int
-    status: UnitStatus = UnitStatus.OPERATIONAL
+    is_clan_tech: bool = False
+    status: UnitStatus
     assigned_pilot_id: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -71,11 +74,12 @@ class ForceResponse(BaseModel):
     id: str
     owner_id: str
     name: str
-    sponsoring_faction: Faction
+    sponsoring_faction: str
     support_points: int = 3000
+    restricted_repair_sp: int = 0
     reputation_score: int = 1
-    units: List[MechUnit] = []
-    pilots: List[NamedPilot] = []
+    units: List[MechUnit] = Field(default_factory=list)
+    pilots: List[NamedPilot] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 

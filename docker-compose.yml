@@ -1,0 +1,80 @@
+services:
+  # 1. База данных PostgreSQL
+  db:
+    image: postgres:16-alpine
+    container_name: drcm_db
+    restart: always
+    environment:
+      POSTGRES_DB: chaos_campaign
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d chaos_campaign"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 2. Объектное хранилище S3 (SeaweedFS в single-node режиме mini)
+  s3:
+    image: chrislusf/seaweedfs:latest
+    container_name: drcm_s3
+    restart: always
+    command: ["mini", "-dir=/data", "-ip.bind=0.0.0.0", "-s3.port=9000"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-s3admin}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-s3adminsecret}
+      S3_BUCKET: ${S3_BUCKET_NAME:-draconis-contracts}
+    ports:
+      - "9000:9000"
+      - "23646:23646" # Веб-интерфейс администратора SeaweedFS
+    volumes:
+      - s3_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9333/cluster/status"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 3. Бэкенд FastAPI
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: drcm_backend
+    restart: always
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgrespassword@db:5432/chaos_campaign
+      - SECRET_KEY=${SECRET_KEY:-SUPER_SECRET_KEY_CHANGE_IN_PRODUCTION}
+      - S3_ENDPOINT_URL=http://s3:9000
+      - S3_ACCESS_KEY=${S3_ACCESS_KEY:-s3admin}
+      - S3_SECRET_KEY=${S3_SECRET_KEY:-s3adminsecret}
+      - S3_BUCKET_NAME=${S3_BUCKET_NAME:-draconis-contracts}
+      - S3_REGION_NAME=${S3_REGION_NAME:-us-east-1}
+      - API_V1_STR=/api/v1
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      s3:
+        condition: service_healthy
+
+  # 4. Фронтенд React SPA
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: drcm_frontend
+    restart: always
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  s3_data:

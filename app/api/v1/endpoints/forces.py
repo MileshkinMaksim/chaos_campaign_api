@@ -1,6 +1,6 @@
 import json
 from typing import Any, Dict, List
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Path, UploadFile, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -99,14 +99,7 @@ async def get_my_forces(
         .order_by(ForceModel.id.desc())
     )
     result = await db.execute(stmt)
-    forces = result.scalars().all()
-
-    if not forces:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="У текущего пользователя еще нет созданного отряда"
-        )
-    return forces
+    return list(result.scalars().all())
 
 
 @router.post("/", response_model=ForceResponse, status_code=status.HTTP_201_CREATED, summary="Создание нового отряда")
@@ -221,11 +214,18 @@ async def import_force_roster(
                 force_id=force.id,
                 name=pilot_data["name"],
                 gunnery=pilot_data.get("gunnery", 4),
-                piloting=pilot_data.get("piloting", 5)
+                piloting=pilot_data.get("piloting", 5),
+                base_gunnery=pilot_data.get("gunnery", 4),
+                base_piloting=pilot_data.get("piloting", 5),
             )
             db.add(pilot)
 
-        await db.flush()
-        return force
+        await db.commit()
+        stmt = (
+            select(ForceModel)
+            .where(ForceModel.id == force.id)
+            .options(selectinload(ForceModel.units), selectinload(ForceModel.pilots))
+        )
+        return (await db.execute(stmt)).scalar_one()
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Ошибка парсинга файла: {str(e)}")
