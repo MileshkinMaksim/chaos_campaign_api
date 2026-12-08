@@ -2,12 +2,13 @@ import math
 from typing import Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.exceptions import InsufficientSupportPointsError
 from app.db.models.contract import SignedContractModel
 from app.db.models.force import ForceModel, MechUnitModel, UnitStatus
 from app.db.models.track_log import LogCategory, LogEventType
-from app.schemas.logistics import RansomUnitRequest, RearmRequest, SalvageResolutionRequest
+from app.schemas.logistics import RansomUnitRequest, RearmRequest, SalvageResolutionRequest, ScrapUnitRequest
 from app.services.log_service import TrackLogService
 
 
@@ -274,3 +275,67 @@ class LogisticsService:
         await db.commit()
         await db.refresh(force)
         return force
+
+    @classmethod
+    async def scrap_unit(cls, db: AsyncSession, force: ForceModel, unit_id: str) -> ForceModel:
+        """
+        FR-12: Продажа/утилизация техники.
+        - Truly destroyed -> утилизация за 0 SP.
+        - Остальные статусы -> продажа/разбор за BV2 // 2 SP.
+        """
+        unit_stmt = select(MechUnitModel).where(
+            MechUnitModel.id == unit_id,
+            MechUnitModel.force_id == force.id,
+        )
+        unit = (await db.execute(unit_stmt)).scalar_one_or_none()
+        if not unit:
+            raise ValueError("Боевая единица не найдена в составе отряда.")
+
+        contract = await cls.get_active_contract(db, force.id)
+        unit_status = unit.status.value if hasattr(unit.status, "value") else unit.status
+        is_truly_destroyed = unit_status == UnitStatus.TRULY_DESTROYED.value
+        sp_refund = 0 if is_truly_destroyed else (unit.bv2 // 2)
+
+        if sp_refund > 0:
+            force.support_points += sp_refund
+
+        title = (
+            f"Утилизация лома: {unit.chassis} {unit.model}"
+            if is_truly_destroyed
+            else f"Продажа техники: {unit.chassis} {unit.model}"
+        )
+        description = (
+            f"Полностью уничтоженный юнит ({unit_status}) списан в утиль без возврата SP."
+            if is_truly_destroyed
+            else f"Юнит в статусе {unit_status} продан/разобран за {sp_refund} SP (50% от {unit.bv2} BV2)."
+        )
+
+        TrackLogService.record_event(
+            db=db,
+            force_id=force.id,
+            contract_id=contract.id if contract else None,
+            category=LogCategory.NON_COMBAT,
+            event_type=LogEventType.UNIT_SCRAPPED,
+            title=title,
+            description=description,
+            sp_delta=sp_refund,
+            metadata={
+                "unit_id": unit.id,
+                "chassis": unit.chassis,
+                "model": unit.model,
+                "prev_status": unit_status,
+                "bv2": unit.bv2,
+            },
+        )
+
+        await db.delete(unit)
+        db.add(force)
+        await db.commit()
+
+        stmt = (
+            select(ForceModel)
+            .where(ForceModel.id == force.id)
+            .options(selectinload(ForceModel.units), selectinload(ForceModel.pilots))
+            .execution_options(populate_existing=True)
+        )
+        return (await db.execute(stmt)).scalar_one()

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { forcesApi } from '../../api/services';
+import { forcesApi, logisticsApi, pilotsApi } from '../../api/services';
+import { UnitStatus } from '../../types';
 import { MechStatusBadge } from '../../components/domain/MechStatusBadge';
 import { useAuthStore } from '../../store/authStore';
 import { 
@@ -37,6 +38,26 @@ export const DashboardPage: React.FC = () => {
       forcesApi.assignPilot(id!, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['force', id] });
+    },
+  });
+
+  const scrapMutation = useMutation({
+    mutationFn: (unitId: string) => logisticsApi.scrapUnit(id!, unitId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['force', id] });
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.detail || 'Ошибка при продаже/утилизации техники');
+    },
+  });
+
+  const dismissPilotMutation = useMutation({
+    mutationFn: (pilotId: string) => pilotsApi.dismissPilot(pilotId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['force', id] });
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.detail || 'Ошибка при увольнении пилота');
     },
   });
 
@@ -225,6 +246,9 @@ export const DashboardPage: React.FC = () => {
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {force.units.map((unit) => {
+                const scrapValue =
+                  unit.status === UnitStatus.TRULY_DESTROYED ? 0 : Math.floor(unit.bv2 / 2);
+
                 return (
                   <div
                     key={unit.id}
@@ -255,29 +279,52 @@ export const DashboardPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Назначение пилота */}
-                    <div className="pt-3 border-t border-bt-border/60">
-                      <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1 flex items-center gap-1">
-                        <UserCheck className="w-3.5 h-3.5 text-bt-amber" /> Назначенный пилот
-                      </label>
-                      <select
-                        value={unit.assigned_pilot_id || ''}
-                        disabled={assignPilotMutation.isPending}
-                        onChange={(e) =>
-                          assignPilotMutation.mutate({
-                            unit_id: unit.id,
-                            pilot_id: e.target.value || null,
-                          })
-                        }
-                        className="w-full bg-slate-900 border border-bt-border rounded px-3 py-1.5 text-xs text-white focus:outline-none focus:border-bt-amber"
+                    {/* Назначение пилота и списание/продажа меха */}
+                    <div className="pt-3 border-t border-bt-border/60 space-y-3">
+                      <div>
+                        <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1 flex items-center gap-1">
+                          <UserCheck className="w-3.5 h-3.5 text-bt-amber" /> Назначенный пилот
+                        </label>
+                        <select
+                          value={unit.assigned_pilot_id || ''}
+                          disabled={assignPilotMutation.isPending}
+                          onChange={(e) =>
+                            assignPilotMutation.mutate({
+                              unit_id: unit.id,
+                              pilot_id: e.target.value || null,
+                            })
+                          }
+                          className="w-full bg-slate-900 border border-bt-border rounded px-3 py-1.5 text-xs text-white focus:outline-none focus:border-bt-amber"
+                        >
+                          <option value="">-- Без пилота --</option>
+                          {force.pilots
+                            .filter((p) => !p.is_dead)
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} (Gunnery {p.gunnery} / Piloting {p.piloting})
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const msg =
+                            unit.status === UnitStatus.TRULY_DESTROYED
+                              ? `Списать в утиль полностью уничтоженный ${unit.chassis} ${unit.model} (0 SP)?`
+                              : `Продать / разобрать ${unit.chassis} ${unit.model} за +${scrapValue} SP?`;
+                          if (window.confirm(msg)) {
+                            scrapMutation.mutate(unit.id);
+                          }
+                        }}
+                        disabled={scrapMutation.isPending}
+                        className="w-full bg-rose-950/60 hover:bg-rose-900 border border-rose-500/40 text-rose-200 font-bold py-1.5 px-3 rounded text-xs transition-colors"
                       >
-                        <option value="">-- Без пилота --</option>
-                        {force.pilots.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name} (Gunnery {p.gunnery} / Piloting {p.piloting})
-                          </option>
-                        ))}
-                      </select>
+                        {unit.status === UnitStatus.TRULY_DESTROYED
+                          ? 'Списать в утиль (0 SP)'
+                          : `Продать / разобрать (+${scrapValue} SP)`}
+                      </button>
                     </div>
                   </div>
                 );
@@ -356,16 +403,32 @@ export const DashboardPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex justify-between items-center pt-2 border-t border-bt-border/40">
+                  <div className="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-bt-border/40">
                     <span className="text-xs text-slate-400">
                       Всего заработано XP: <span className="font-mono text-slate-200">{pilot.total_xp_earned}</span>
                     </span>
-                    <Link
-                      to={`/pilots/${pilot.id}`}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-bt-amber hover:underline"
-                    >
-                      Прокачка <ChevronRight className="w-3.5 h-3.5" />
-                    </Link>
+
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`Уволить пилота ${pilot.name} из ростера отряда?`)) {
+                            dismissPilotMutation.mutate(pilot.id);
+                          }
+                        }}
+                        disabled={dismissPilotMutation.isPending}
+                        className="bg-rose-950/60 hover:bg-rose-900 border border-rose-500/40 text-rose-200 font-bold px-2.5 py-1 rounded text-xs transition-colors"
+                      >
+                        Уволить
+                      </button>
+
+                      <Link
+                        to={`/pilots/${pilot.id}`}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-bt-amber hover:underline"
+                      >
+                        Прокачка <ChevronRight className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
                   </div>
                 </div>
               );

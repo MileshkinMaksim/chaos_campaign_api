@@ -21,8 +21,9 @@ async def verify_force_ownership(
         .where(ForceModel.id == force_id)
         .options(
             selectinload(ForceModel.units),
-            selectinload(ForceModel.pilots)
+            selectinload(ForceModel.pilots),
         )
+        .execution_options(populate_existing=True)
     )
     result = await db.execute(stmt)
     force = result.scalar_one_or_none()

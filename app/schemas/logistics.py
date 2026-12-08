@@ -46,3 +46,6 @@ class PurchaseUnitRequest(BaseModel):
     bv2: int = Field(..., ge=100, le=5000, json_schema_extra={"example": 1399})
     cost_sp: int = Field(..., ge=0, json_schema_extra={"example": 300})
 
+class ScrapUnitRequest(BaseModel):
+    """Запрос на списание, продажу или утилизацию техники."""
+    unit_id: str = Field(..., description="ID списываемого меха")

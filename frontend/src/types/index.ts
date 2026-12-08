@@ -178,7 +178,7 @@ export interface SignedContractResponse {
   transport_paid: boolean;
   terms: ContractTerms;
   special_rules: Record<string, string>;
-  status: 'ACTIVE' | 'COMPLETED' | 'BREACHED';
+  status: 'ACTIVE' | 'COMPLETED' | 'FAILED' | 'BREACHED';
   signed_at: string;
   completed_at?: string | null;
 }

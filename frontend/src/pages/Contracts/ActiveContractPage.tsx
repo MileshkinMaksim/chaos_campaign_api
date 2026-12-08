@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -45,10 +45,11 @@ function getErrorMessage(err: unknown, fallback: string): string {
 function calcRepairPreview(
   unit: MechUnit,
   supportRights: string,
-  supportPercent: number
-): { baseCost: number; covered: number; playerPays: number } {
+  supportPercent: number,
+  availableExchangeSp: number
+): { baseCost: number; covered: number; fromExchange: number; playerPays: number } {
   if (unit.status === UnitStatus.OPERATIONAL || unit.status === UnitStatus.TRULY_DESTROYED) {
-    return { baseCost: 0, covered: 0, playerPays: 0 };
+    return { baseCost: 0, covered: 0, fromExchange: 0, playerPays: 0 };
   }
   let base = 0;
   if (unit.status === UnitStatus.ARMOR_DAMAGE) base = Math.ceil(unit.tonnage / 2);
@@ -64,7 +65,10 @@ function calcRepairPreview(
   } else if (supportRights === 'Straight' && supportPercent > 0) {
     covered = Math.floor((base * supportPercent) / 100);
   }
-  return { baseCost: base, covered, playerPays: Math.max(0, base - covered) };
+  const afterEmployer = Math.max(0, base - covered);
+  const fromExchange = Math.min(availableExchangeSp, afterEmployer);
+  const playerPays = Math.max(0, afterEmployer - fromExchange);
+  return { baseCost: base, covered, fromExchange, playerPays };
 }
 
 export const ActiveContractPage: React.FC = () => {
@@ -80,6 +84,7 @@ export const ActiveContractPage: React.FC = () => {
   const [pilotWounds, setPilotWounds] = useState<Record<string, number>>({});
   const [pilotSurvived, setPilotSurvived] = useState<Record<string, boolean>>({});
   const [pilotXpAlloc, setPilotXpAlloc] = useState<Record<string, number>>({});
+  const [mvpPilotId, setMvpPilotId] = useState<string | null>(null);
 
   // Состояние формы трофеев
   const [salvageChassis, setSalvageChassis] = useState('Griffin');
@@ -111,6 +116,13 @@ export const ActiveContractPage: React.FC = () => {
     enabled: !!forceId,
   });
 
+  useEffect(() => {
+    if (contract) {
+      const nextNum = contract.tracks_completed + 1;
+      setTrackId(`track-${String(nextNum).padStart(2, '0')}`);
+    }
+  }, [contract?.id, contract?.tracks_completed]);
+
   const { data: logs = [] } = useQuery({
     queryKey: ['track-logs', forceId, contract?.id],
     queryFn: () => tracksApi.getLogs(forceId!, contract?.id ? { contract_id: contract.id } : undefined),
@@ -121,6 +133,7 @@ export const ActiveContractPage: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ['force', forceId] });
     queryClient.invalidateQueries({ queryKey: ['active-contract', forceId] });
     queryClient.invalidateQueries({ queryKey: ['track-logs', forceId] });
+    queryClient.invalidateQueries({ queryKey: ['contracts'] });
   };
 
   const payTransportMutation = useMutation({
@@ -200,6 +213,18 @@ export const ActiveContractPage: React.FC = () => {
     onError: (e) => alert(getErrorMessage(e, 'Ошибка найма пилота')),
   });
 
+  const scrapMutation = useMutation({
+    mutationFn: (unitId: string) => logisticsApi.scrapUnit(forceId!, unitId),
+    onSuccess: invalidateAll,
+    onError: (e) => alert(getErrorMessage(e, 'Ошибка утилизации/продажи техники')),
+  });
+
+  const dismissPilotMutation = useMutation({
+    mutationFn: (pilotId: string) => pilotsApi.dismissPilot(pilotId),
+    onSuccess: invalidateAll,
+    onError: (e) => alert(getErrorMessage(e, 'Ошибка увольнения пилота')),
+  });
+
   const completeTrackMutation = useMutation({
     mutationFn: () => {
       const alivePilots = (force?.pilots || []).filter((p) => !p.is_dead);
@@ -216,7 +241,7 @@ export const ActiveContractPage: React.FC = () => {
           wounds_taken: pilotWounds[p.id] ?? 0,
           objectives_completed: 1,
           kills: 0,
-          is_mvp: false,
+          is_mvp: mvpPilotId === p.id,
           sp_allocated_to_xp: pilotXpAlloc[p.id] ?? 0,
         })),
       });
@@ -226,13 +251,14 @@ export const ActiveContractPage: React.FC = () => {
       setPilotWounds({});
       setPilotSurvived({});
       setPilotXpAlloc({});
+      setMvpPilotId(null);
       invalidateAll();
     },
     onError: (e) => alert(getErrorMessage(e, 'Ошибка фиксации трека')),
   });
 
   if (isLoading || !force) {
-    return <div className="min-h-screen bg-bt-bg text-bt-amber p-8 font-mono">Загрузка терминала контракта...</div>;
+    return <div className="min-h-screen bg-bt-bg text-bt-amber p-8 font-mono text-left">Загрузка терминала контракта...</div>;
   }
 
   if (!contract) {
@@ -253,28 +279,28 @@ export const ActiveContractPage: React.FC = () => {
   const allTracksCompleted = contract.tracks_completed >= contract.intensity_tracks;
 
   return (
-    <div className="min-h-screen bg-bt-bg text-white flex flex-col font-sans">
+    <div className="min-h-screen bg-bt-bg text-white flex flex-col font-sans text-left">
       {/* Шапка */}
       <header className="bg-bt-card border-b border-bt-border px-6 py-4 flex flex-wrap justify-between items-center gap-4">
-        <div className="flex items-center gap-3">
-          <Link to={`/forces/${forceId}`} className="p-2 bg-slate-900 border border-bt-border rounded text-slate-400 hover:text-white">
+        <div className="flex items-center gap-3 min-w-0">
+          <Link to={`/forces/${forceId}`} className="p-2 bg-slate-900 border border-bt-border rounded text-slate-400 hover:text-white shrink-0">
             <ChevronLeft className="w-5 h-5" />
           </Link>
-          <Shield className="w-8 h-8 text-bt-amber" />
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg font-bold">{contract.title}</h1>
-              <span className="text-[10px] font-mono bg-bt-amber/20 border border-bt-amber/40 text-bt-amber px-2 py-0.5 rounded">
+          <Shield className="w-8 h-8 text-bt-amber shrink-0" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg font-bold text-white">{contract.title}</h1>
+              <span className="text-[10px] font-mono bg-bt-amber/20 border border-bt-amber/40 text-bt-amber px-2 py-0.5 rounded shrink-0">
                 Scale {contract.scale}
               </span>
             </div>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-400 mt-0.5">
               {contract.employer} • {contract.location_hot_spot} ({contract.primary_terrain}) • Треки: {contract.tracks_completed}/{contract.intensity_tracks} • Месяцы: {contract.months_paid}/{contract.length_months}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 font-mono text-xs">
+        <div className="flex items-center gap-3 font-mono text-xs shrink-0">
           <div className="bg-slate-900 border border-bt-border px-3 py-2 rounded">
             <span className="text-slate-400 block text-[9px] uppercase font-sans">Warchest</span>
             <span className="text-bt-amber font-bold text-sm">{force.support_points} SP</span>
@@ -290,7 +316,7 @@ export const ActiveContractPage: React.FC = () => {
 
       <main className="flex-1 p-6 max-w-7xl w-full mx-auto space-y-6">
         {/* Досье контракта: все 5 условий (вкл. Support Rights), Бриффинг и Спецправила */}
-        <section className="bg-bt-card border border-bt-border rounded-xl p-5 space-y-4">
+        <section className="bg-bt-card border border-bt-border rounded-xl p-5 space-y-4 text-left">
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 bg-slate-900 p-3 rounded-lg border border-bt-border/60 text-center font-mono text-xs">
             <div>
               <span className="text-slate-500 block text-[9px] uppercase font-sans">Base Pay ({contract.terms.base_payment_percent}%)</span>
@@ -308,27 +334,27 @@ export const ActiveContractPage: React.FC = () => {
               <span className="text-slate-500 block text-[9px] uppercase font-sans">Support Rights</span>
               <span className="text-emerald-300 font-bold">{contract.terms.support_rights} {contract.terms.support_rights_percent}%</span>
             </div>
-            <div>
+            <div className="col-span-2 sm:col-span-1">
               <span className="text-slate-500 block text-[9px] uppercase font-sans">Transport Coverage</span>
               <span className="text-white">{contract.terms.transport_coverage_percent}%</span>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="bg-slate-900/60 border-l-2 border-bt-amber p-3 rounded-r text-xs text-slate-300">
+            <div className="bg-slate-900/60 border-l-2 border-bt-amber p-3 rounded-r text-xs text-slate-300 text-left">
               <div className="text-[10px] uppercase font-bold text-bt-amber mb-1 flex items-center gap-1">
                 <ScrollText className="w-3.5 h-3.5" /> Mission Briefing
               </div>
-              {contract.briefing || 'Бриффинг не указан.'}
+              <p className="leading-relaxed">{contract.briefing || 'Бриффинг не указан.'}</p>
             </div>
 
-            <div className="bg-slate-900/60 border border-bt-border/50 p-3 rounded text-xs text-slate-300 space-y-1">
+            <div className="bg-slate-900/60 border border-bt-border/50 p-3 rounded text-xs text-slate-300 space-y-1 text-left">
               <div className="text-[10px] uppercase font-bold text-bt-amber mb-1 flex items-center gap-1">
                 <Sparkles className="w-3.5 h-3.5" /> Special Rules
               </div>
               {contract.special_rules && Object.keys(contract.special_rules).length > 0 ? (
                 Object.entries(contract.special_rules).map(([k, v]) => (
-                  <div key={k}>
+                  <div key={k} className="leading-relaxed">
                     <strong className="text-slate-200 uppercase">{k}: </strong>
                     <span>{String(v)}</span>
                   </div>
@@ -344,6 +370,7 @@ export const ActiveContractPage: React.FC = () => {
             {/* Левая группа: Перелёт и ежемесячные выплаты */}
             <div className="flex flex-wrap items-center gap-2">
               <button
+                type="button"
                 onClick={() => payTransportMutation.mutate(false)}
                 disabled={contract.transport_paid || payTransportMutation.isPending}
                 className="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border px-3 py-2 rounded-lg text-xs font-bold transition-colors disabled:opacity-40"
@@ -358,6 +385,7 @@ export const ActiveContractPage: React.FC = () => {
 
               {!contract.transport_paid && (
                 <button
+                  type="button"
                   onClick={() => payTransportMutation.mutate(true)}
                   disabled={payTransportMutation.isPending}
                   className="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border px-3 py-2 rounded-lg text-xs font-bold transition-colors disabled:opacity-40"
@@ -368,6 +396,7 @@ export const ActiveContractPage: React.FC = () => {
               )}
 
               <button
+                type="button"
                 onClick={() => collectPayMutation.mutate()}
                 disabled={contract.months_paid >= contract.length_months || collectPayMutation.isPending}
                 className="inline-flex items-center gap-1.5 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-500/40 text-emerald-200 px-3 py-2 rounded-lg text-xs font-bold transition-colors disabled:opacity-40"
@@ -383,6 +412,7 @@ export const ActiveContractPage: React.FC = () => {
             {/* Правая группа: Разрыв и завершение контракта */}
             <div className="flex flex-wrap items-center gap-2 xl:border-l xl:border-bt-border/60 xl:pl-3">
               <button
+                type="button"
                 onClick={() => {
                   if (
                     window.confirm(
@@ -400,6 +430,7 @@ export const ActiveContractPage: React.FC = () => {
               </button>
 
               <button
+                type="button"
                 onClick={() => setShowCompleteForm((prev) => !prev)}
                 disabled={!allTracksCompleted}
                 title={
@@ -440,6 +471,7 @@ export const ActiveContractPage: React.FC = () => {
                   Отмена
                 </button>
                 <button
+                  type="button"
                   onClick={() => completeContractMutation.mutate()}
                   disabled={completeContractMutation.isPending}
                   className="bg-bt-amber hover:bg-amber-600 text-slate-950 font-bold px-4 py-1.5 rounded"
@@ -454,6 +486,7 @@ export const ActiveContractPage: React.FC = () => {
         {/* Навигация по операциям контракта */}
         <div className="flex flex-wrap gap-2 border-b border-bt-border pb-2">
           <button
+            type="button"
             onClick={() => setActiveSection('track')}
             className={`px-4 py-2 rounded text-xs font-bold flex items-center gap-1.5 ${
               activeSection === 'track' ? 'bg-bt-amber text-slate-950' : 'bg-bt-card text-slate-300 border border-bt-border'
@@ -462,6 +495,7 @@ export const ActiveContractPage: React.FC = () => {
             <Swords className="w-4 h-4" /> Итоги боевого трека
           </button>
           <button
+            type="button"
             onClick={() => setActiveSection('repair')}
             className={`px-4 py-2 rounded text-xs font-bold flex items-center gap-1.5 ${
               activeSection === 'repair' ? 'bg-bt-amber text-slate-950' : 'bg-bt-card text-slate-300 border border-bt-border'
@@ -470,6 +504,7 @@ export const ActiveContractPage: React.FC = () => {
             <Wrench className="w-4 h-4" /> Ремонт техники ({force.units.length})
           </button>
           <button
+            type="button"
             onClick={() => setActiveSection('salvage')}
             className={`px-4 py-2 rounded text-xs font-bold flex items-center gap-1.5 ${
               activeSection === 'salvage' ? 'bg-bt-amber text-slate-950' : 'bg-bt-card text-slate-300 border border-bt-border'
@@ -478,6 +513,7 @@ export const ActiveContractPage: React.FC = () => {
             <Package className="w-4 h-4" /> Трофеи / Exchange
           </button>
           <button
+            type="button"
             onClick={() => setActiveSection('medical')}
             className={`px-4 py-2 rounded text-xs font-bold flex items-center gap-1.5 ${
               activeSection === 'medical' ? 'bg-bt-amber text-slate-950' : 'bg-bt-card text-slate-300 border border-bt-border'
@@ -489,7 +525,7 @@ export const ActiveContractPage: React.FC = () => {
 
         {/* Раздел 1: Итоги боевого трека */}
         {activeSection === 'track' && (
-          <section className="bg-bt-card border border-bt-border rounded-xl p-5 space-y-4">
+          <section className="bg-bt-card border border-bt-border rounded-xl p-5 space-y-4 text-left">
             <h2 className="text-sm font-bold uppercase text-bt-amber">Фиксация результатов боя</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -516,9 +552,9 @@ export const ActiveContractPage: React.FC = () => {
               <h3 className="text-xs font-bold uppercase text-slate-300">Состояние техники после боя</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {force.units.map((u) => (
-                  <div key={u.id} className="bg-slate-900/80 border border-bt-border/60 p-3 rounded flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-bold text-white">{u.chassis} {u.model}</div>
+                  <div key={u.id} className="bg-slate-900/80 border border-bt-border/60 p-3 rounded flex items-center justify-between gap-2 text-left">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">{u.chassis} {u.model}</div>
                       <div className="text-[10px] text-slate-400 font-mono">{u.tonnage}t • BV2 {u.bv2}</div>
                     </div>
                     <select
@@ -526,7 +562,7 @@ export const ActiveContractPage: React.FC = () => {
                       onChange={(e) =>
                         setUnitStatuses((prev) => ({ ...prev, [u.id]: e.target.value as UnitStatus }))
                       }
-                      className="bg-slate-950 border border-bt-border rounded px-2.5 py-1.5 text-xs text-white"
+                      className="bg-slate-950 border border-bt-border rounded px-2.5 py-1.5 text-xs text-white shrink-0"
                     >
                       {Object.values(UnitStatus).map((st) => (
                         <option key={st} value={st}>{st}</option>
@@ -541,55 +577,69 @@ export const ActiveContractPage: React.FC = () => {
             <div className="space-y-2">
               <h3 className="text-xs font-bold uppercase text-slate-300">Пилоты: раны, гибель и перевод SP в XP</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {force.pilots.filter((p) => !p.is_dead).map((p) => (
-                  <div key={p.id} className="bg-slate-900/80 border border-bt-border/60 p-3 rounded space-y-2 text-xs">
-                    <div className="flex justify-between items-center">
-                      <span className="font-bold text-white">{p.name} (Раны: {p.wounds}/6)</span>
-                      <label className="flex items-center gap-1.5 text-slate-300">
-                        <input
-                          type="checkbox"
-                          checked={pilotSurvived[p.id] ?? true}
-                          onChange={(e) =>
-                            setPilotSurvived((prev) => ({ ...prev, [p.id]: e.target.checked }))
-                          }
-                        />
-                        Выжил
-                      </label>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <span className="text-[10px] text-slate-400 block">Новых ран (0–6)</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={6}
-                          value={pilotWounds[p.id] ?? 0}
-                          onChange={(e) =>
-                            setPilotWounds((prev) => ({ ...prev, [p.id]: Number(e.target.value) }))
-                          }
-                          className="w-full bg-slate-950 border border-bt-border rounded px-2 py-1 text-xs font-mono"
-                        />
+                {force.pilots.filter((p) => !p.is_dead).map((p) => {
+                  const survived = pilotSurvived[p.id] ?? true;
+                  return (
+                    <div key={p.id} className="bg-slate-900/80 border border-bt-border/60 p-3 rounded space-y-2 text-xs text-left">
+                      <div className="flex flex-wrap justify-between items-center gap-2">
+                        <span className="font-bold text-white">{p.name} (Раны: {p.wounds}/6)</span>
+                        <div className="flex items-center gap-3">
+                          <label className="flex items-center gap-1.5 text-bt-amber cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={mvpPilotId === p.id}
+                              onChange={(e) => setMvpPilotId(e.target.checked ? p.id : null)}
+                            />
+                            MVP (+20 XP)
+                          </label>
+                          <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={survived}
+                              onChange={(e) =>
+                                setPilotSurvived((prev) => ({ ...prev, [p.id]: e.target.checked }))
+                              }
+                            />
+                            Выжил
+                          </label>
+                        </div>
                       </div>
-                      <div>
-                        <span className="text-[10px] text-slate-400 block">SP → XP (макс. 100)</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={pilotXpAlloc[p.id] ?? 0}
-                          onChange={(e) =>
-                            setPilotXpAlloc((prev) => ({ ...prev, [p.id]: Number(e.target.value) }))
-                          }
-                          className="w-full bg-slate-950 border border-bt-border rounded px-2 py-1 text-xs font-mono"
-                        />
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <span className="text-[10px] text-slate-400 block mb-0.5">Новых ран (0–6)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={6}
+                            value={pilotWounds[p.id] ?? 0}
+                            onChange={(e) =>
+                              setPilotWounds((prev) => ({ ...prev, [p.id]: Number(e.target.value) }))
+                            }
+                            className="w-full bg-slate-950 border border-bt-border rounded px-2 py-1 text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 block mb-0.5">SP → XP (макс. 100)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={pilotXpAlloc[p.id] ?? 0}
+                            onChange={(e) =>
+                              setPilotXpAlloc((prev) => ({ ...prev, [p.id]: Number(e.target.value) }))
+                            }
+                            className="w-full bg-slate-950 border border-bt-border rounded px-2 py-1 text-xs font-mono"
+                          />
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
             <button
+              type="button"
               onClick={() => completeTrackMutation.mutate()}
               disabled={completeTrackMutation.isPending}
               className="bg-bt-amber hover:bg-amber-600 text-slate-950 font-bold px-5 py-2.5 rounded text-xs"
@@ -601,23 +651,24 @@ export const ActiveContractPage: React.FC = () => {
 
         {/* Раздел 2: Ремонт техники */}
         {activeSection === 'repair' && (
-          <section className="bg-bt-card border border-bt-border rounded-xl p-5 space-y-3">
+          <section className="bg-bt-card border border-bt-border rounded-xl p-5 space-y-3 text-left">
             <h2 className="text-sm font-bold uppercase text-bt-amber">
               Ремонтный цех (Покрытие по контракту: {contract.terms.support_rights} {contract.terms.support_rights_percent}%)
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {force.units.map((u) => {
+                const canRepair =
+                  u.status !== UnitStatus.OPERATIONAL && u.status !== UnitStatus.TRULY_DESTROYED;
                 const preview = calcRepairPreview(
                   u,
                   contract.terms.support_rights,
-                  contract.terms.support_rights_percent
+                  contract.terms.support_rights_percent,
+                  force.restricted_repair_sp
                 );
-                const canRepair =
-                  u.status !== UnitStatus.OPERATIONAL && u.status !== UnitStatus.TRULY_DESTROYED;
-
+                const scrapValue = u.status === UnitStatus.TRULY_DESTROYED ? 0 : Math.floor(u.bv2 / 2);
                 return (
-                  <div key={u.id} className="bg-slate-900/80 border border-bt-border p-4 rounded-lg flex flex-col justify-between gap-3">
-                    <div className="flex justify-between items-start">
+                  <div key={u.id} className="bg-slate-900/80 border border-bt-border p-4 rounded-lg flex flex-col justify-between gap-3 text-left">
+                    <div className="flex justify-between items-start gap-2">
                       <div>
                         <div className="font-bold text-white text-sm">{u.chassis} {u.model}</div>
                         <div className="text-xs text-slate-400 font-mono">
@@ -627,27 +678,50 @@ export const ActiveContractPage: React.FC = () => {
                       <MechStatusBadge status={u.status} />
                     </div>
 
-                    {canRepair ? (
-                      <div className="flex items-center justify-between pt-2 border-t border-bt-border/50 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-bt-border/50 text-xs">
+                      {canRepair ? (
                         <span className="font-mono text-slate-300">
                           Смета: {preview.baseCost} SP | Наниматель: {preview.covered} SP | К оплате:{' '}
                           <strong className="text-bt-amber">{preview.playerPays} SP</strong>
                         </span>
+                      ) : (
+                        <span className="text-slate-500">
+                          {u.status === UnitStatus.TRULY_DESTROYED
+                            ? 'Полностью уничтожен (не подлежит ремонту).'
+                            : 'Ремонт не требуется.'}
+                        </span>
+                      )}
+
+                      <div className="flex items-center gap-2 shrink-0 ml-auto">
+                        {canRepair && (
+                          <button
+                            type="button"
+                            onClick={() => repairMutation.mutate(u.id)}
+                            disabled={repairMutation.isPending}
+                            className="bg-bt-amber hover:bg-amber-600 text-slate-950 font-bold px-3 py-1.5 rounded text-xs"
+                          >
+                            Отремонтировать
+                          </button>
+                        )}
+
                         <button
-                          onClick={() => repairMutation.mutate(u.id)}
-                          disabled={repairMutation.isPending}
-                          className="bg-bt-amber hover:bg-amber-600 text-slate-950 font-bold px-3 py-1.5 rounded text-xs"
+                          type="button"
+                          onClick={() => {
+                            const msg =
+                              u.status === UnitStatus.TRULY_DESTROYED
+                                ? `Списать в утиль полностью уничтоженный ${u.chassis} ${u.model} (0 SP)?`
+                                : `Продать / разобрать ${u.chassis} ${u.model} за +${scrapValue} SP?`;
+                            if (window.confirm(msg)) {
+                              scrapMutation.mutate(u.id);
+                            }
+                          }}
+                          disabled={scrapMutation.isPending}
+                          className="bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 font-bold px-3 py-1.5 rounded text-xs"
                         >
-                          Отремонтировать
+                          {u.status === UnitStatus.TRULY_DESTROYED ? 'В утиль (0 SP)' : `Продать (+${scrapValue} SP)`}
                         </button>
                       </div>
-                    ) : (
-                      <div className="text-xs text-slate-500 pt-2 border-t border-bt-border/50">
-                        {u.status === UnitStatus.TRULY_DESTROYED
-                          ? 'Полностью уничтожен (не подлежит ремонту).'
-                          : 'Ремонт не требуется.'}
-                      </div>
-                    )}
+                    </div>
                   </div>
                 );
               })}
@@ -657,65 +731,82 @@ export const ActiveContractPage: React.FC = () => {
 
         {/* Раздел 3: Трофеи (Salvage / Exchange) */}
         {activeSection === 'salvage' && (
-          <section className="bg-bt-card border border-bt-border rounded-xl p-5 space-y-4">
+          <section className="bg-bt-card border border-bt-border rounded-xl p-5 space-y-4 text-left">
             <h2 className="text-sm font-bold uppercase text-bt-amber">
               Оформление трофеев (Права: {contract.terms.salvage_rights} {contract.terms.salvage_rights_percent}%)
             </h2>
-            <div className="grid grid-cols-2 md:grid-cols-6 gap-3 text-xs">
-              <input
-                placeholder="Шасси (Griffin)"
-                value={salvageChassis}
-                onChange={(e) => setSalvageChassis(e.target.value)}
-                className="bg-slate-900 border border-bt-border rounded px-3 py-2 text-white"
-              />
-              <input
-                placeholder="Модель (GRF-1N)"
-                value={salvageModel}
-                onChange={(e) => setSalvageModel(e.target.value)}
-                className="bg-slate-900 border border-bt-border rounded px-3 py-2 text-white"
-              />
-              <input
-                type="number"
-                placeholder="Тоннаж"
-                value={salvageTonnage}
-                onChange={(e) => setSalvageTonnage(Number(e.target.value))}
-                className="bg-slate-900 border border-bt-border rounded px-3 py-2 text-white font-mono"
-              />
-              <select
-                value={salvageWeight}
-                onChange={(e) => setSalvageWeight(e.target.value as WeightClass)}
-                className="bg-slate-900 border border-bt-border rounded px-3 py-2 text-white"
-              >
-                <option value="Light">Light</option>
-                <option value="Medium">Medium</option>
-                <option value="Heavy">Heavy</option>
-                <option value="Assault">Assault</option>
-              </select>
-              <input
-                type="number"
-                placeholder="BV2"
-                value={salvageBv2}
-                onChange={(e) => setSalvageBv2(Number(e.target.value))}
-                className="bg-slate-900 border border-bt-border rounded px-3 py-2 text-white font-mono"
-              />
-              <select
-                value={salvageAction}
-                onChange={(e) => setSalvageAction(e.target.value as 'SELL_FOR_SP' | 'BUY_TO_FORCE')}
-                className="bg-slate-900 border border-bt-border rounded px-3 py-2 text-white"
-              >
-                <option value="SELL_FOR_SP">
-                  {contract.terms.salvage_rights === 'Exchange'
-                    ? `Exchange 25% (${Math.floor((salvageBv2 / 2) * 0.25)} ремонт. SP)`
-                    : `Получить долю SP (${Math.floor((salvageBv2 / 2) * (contract.terms.salvage_rights_percent / 100))} SP)`}
-                </option>
-                {contract.terms.salvage_rights !== 'Exchange' && (
-                  <option value="BUY_TO_FORCE">
-                    Выкупить в ангар за {Math.floor(salvageBv2 / 2)} SP
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 text-xs">
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">Шасси</label>
+                <input
+                  placeholder="Griffin"
+                  value={salvageChassis}
+                  onChange={(e) => setSalvageChassis(e.target.value)}
+                  className="w-full bg-slate-900 border border-bt-border rounded px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">Модель</label>
+                <input
+                  placeholder="GRF-1N"
+                  value={salvageModel}
+                  onChange={(e) => setSalvageModel(e.target.value)}
+                  className="w-full bg-slate-900 border border-bt-border rounded px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">Тоннаж (т)</label>
+                <input
+                  type="number"
+                  value={salvageTonnage}
+                  onChange={(e) => setSalvageTonnage(Number(e.target.value))}
+                  className="w-full bg-slate-900 border border-bt-border rounded px-3 py-2 text-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">Класс</label>
+                <select
+                  value={salvageWeight}
+                  onChange={(e) => setSalvageWeight(e.target.value as WeightClass)}
+                  className="w-full bg-slate-900 border border-bt-border rounded px-3 py-2 text-white"
+                >
+                  <option value="Light">Light</option>
+                  <option value="Medium">Medium</option>
+                  <option value="Heavy">Heavy</option>
+                  <option value="Assault">Assault</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">BV2</label>
+                <input
+                  type="number"
+                  value={salvageBv2}
+                  onChange={(e) => setSalvageBv2(Number(e.target.value))}
+                  className="w-full bg-slate-900 border border-bt-border rounded px-3 py-2 text-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">Решение</label>
+                <select
+                  value={salvageAction}
+                  onChange={(e) => setSalvageAction(e.target.value as 'SELL_FOR_SP' | 'BUY_TO_FORCE')}
+                  className="w-full bg-slate-900 border border-bt-border rounded px-3 py-2 text-white"
+                >
+                  <option value="SELL_FOR_SP">
+                    {contract.terms.salvage_rights === 'Exchange'
+                      ? `Exchange 25% (${Math.floor((salvageBv2 / 2) * 0.25)} ремонт. SP)`
+                      : `Получить долю SP (${Math.floor((salvageBv2 / 2) * (contract.terms.salvage_rights_percent / 100))} SP)`}
                   </option>
-                )}
-              </select>
+                  {contract.terms.salvage_rights !== 'Exchange' && (
+                    <option value="BUY_TO_FORCE">
+                      Выкупить в ангар за {Math.floor(salvageBv2 / 2)} SP
+                    </option>
+                  )}
+                </select>
+              </div>
             </div>
             <button
+              type="button"
               onClick={() => salvageMutation.mutate()}
               disabled={salvageMutation.isPending}
               className="bg-bt-amber hover:bg-amber-600 text-slate-950 font-bold px-4 py-2 rounded text-xs"
@@ -727,31 +818,48 @@ export const ActiveContractPage: React.FC = () => {
 
         {/* Раздел 4: Медблок и найм пилотов */}
         {activeSection === 'medical' && (
-          <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-left">
             <div className="bg-bt-card border border-bt-border rounded-xl p-5 space-y-3">
               <h2 className="text-sm font-bold uppercase text-bt-amber">Медблок (30 SP/рана, лимит 2/мес.)</h2>
               {force.pilots.map((p) => (
-                <div key={p.id} className="bg-slate-900/80 border border-bt-border p-3 rounded flex items-center justify-between text-xs">
+                <div key={p.id} className="bg-slate-900/80 border border-bt-border p-3 rounded flex items-center justify-between gap-3 text-xs">
                   <div>
                     <div className="font-bold text-white flex items-center gap-1.5">
-                      {p.is_dead && <Skull className="w-3.5 h-3.5 text-red-400" />}
+                      {p.is_dead && <Skull className="w-3.5 h-3.5 text-red-400 shrink-0" />}
                       {p.name}
                     </div>
-                    <div className="text-[11px] text-slate-400">
+                    <div className="text-[11px] text-slate-400 mt-0.5">
                       {p.is_dead
                         ? 'Погиб в бою (KIA)'
                         : `Раны: ${p.wounds}/6 • Вылечено в этом мес.: ${p.wounds_healed_this_month}/2`}
                     </div>
                   </div>
-                  {!p.is_dead && p.wounds > 0 && p.wounds_healed_this_month < 2 && (
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {!p.is_dead && p.wounds > 0 && p.wounds_healed_this_month < 2 && (
+                      <button
+                        type="button"
+                        onClick={() => healMutation.mutate({ pilotId: p.id, wounds: 1 })}
+                        disabled={healMutation.isPending}
+                        className="bg-emerald-700 hover:bg-emerald-600 text-white font-bold px-3 py-1.5 rounded text-xs"
+                      >
+                        Вылечить 1 рану
+                      </button>
+                    )}
+
                     <button
-                      onClick={() => healMutation.mutate({ pilotId: p.id, wounds: 1 })}
-                      disabled={healMutation.isPending}
-                      className="bg-emerald-700 hover:bg-emerald-600 text-white font-bold px-3 py-1.5 rounded text-xs"
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm(`Уволить пилота ${p.name} из ростера отряда?`)) {
+                          dismissPilotMutation.mutate(p.id);
+                        }
+                      }}
+                      disabled={dismissPilotMutation.isPending}
+                      className="bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 font-bold px-2.5 py-1.5 rounded text-xs"
                     >
-                      Вылечить 1 рану
+                      Уволить
                     </button>
-                  )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -778,7 +886,7 @@ export const ActiveContractPage: React.FC = () => {
                 </select>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Gunnery</span>
+                    <span className="text-slate-400 block text-[10px] mb-0.5">Gunnery</span>
                     <input
                       type="number"
                       min={0}
@@ -789,7 +897,7 @@ export const ActiveContractPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Piloting</span>
+                    <span className="text-slate-400 block text-[10px] mb-0.5">Piloting</span>
                     <input
                       type="number"
                       min={0}
@@ -801,6 +909,7 @@ export const ActiveContractPage: React.FC = () => {
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={() => hireMutation.mutate()}
                   disabled={!hireName.trim() || hireMutation.isPending}
                   className="w-full bg-bt-amber hover:bg-amber-600 text-slate-950 font-bold py-2.5 rounded text-xs disabled:opacity-40"
@@ -813,23 +922,28 @@ export const ActiveContractPage: React.FC = () => {
         )}
 
         {/* Хронология (таймлайн) контракта */}
-        <section className="bg-bt-card border border-bt-border rounded-xl p-5 space-y-4">
+        <section className="bg-bt-card border border-bt-border rounded-xl p-5 space-y-4 text-left">
           <h2 className="text-sm font-bold uppercase text-bt-amber flex items-center gap-2">
             <Coins className="w-4 h-4" /> Хронология событий контракта
           </h2>
 
           {/* Закреплённая стартовая карточка условий, бриффинга и спецправил в таймлайне */}
-          <div className="border-l-2 border-bt-amber pl-4 py-1 space-y-1 text-xs bg-slate-900/50 rounded-r p-3">
-            <div className="font-bold text-white">
+          <div className="border-l-2 border-bt-amber pl-4 py-2.5 space-y-1.5 text-xs bg-slate-900/50 rounded-r pr-4 text-left">
+            <div className="font-bold text-white leading-relaxed">
               Условия контракта: Base Pay {contract.terms.base_payment_percent}% ({monthlyBasePay} SP/мес.) • Command: {contract.terms.command_rights} • Salvage: {contract.terms.salvage_rights} {contract.terms.salvage_rights_percent}% • Support: {contract.terms.support_rights} {contract.terms.support_rights_percent}% • Transport: {contract.terms.transport_coverage_percent}%
             </div>
-            {contract.briefing && <p className="text-slate-300"><strong>Briefing:</strong> {contract.briefing}</p>}
+            {contract.briefing && (
+              <p className="text-slate-300 leading-relaxed">
+                <strong className="text-slate-200">Briefing:</strong> {contract.briefing}
+              </p>
+            )}
             {contract.special_rules && Object.keys(contract.special_rules).length > 0 && (
-              <div className="text-slate-300">
-                <strong>Special Rules:</strong>{' '}
-                {Object.entries(contract.special_rules)
-                  .map(([k, v]) => `${k}: ${v}`)
-                  .join(' | ')}
+              <div className="text-slate-300 space-y-0.5 leading-relaxed">
+                {Object.entries(contract.special_rules).map(([k, v]) => (
+                  <div key={k}>
+                    <strong className="text-slate-200 capitalize">{k}:</strong> {String(v)}
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -838,16 +952,21 @@ export const ActiveContractPage: React.FC = () => {
             {logs.map((entry) => (
               <div
                 key={entry.id}
-                className="border-l-2 border-slate-600 pl-4 py-1.5 bg-slate-900/40 rounded-r px-3 flex justify-between items-start gap-4 text-xs"
+                className="border-l-2 border-slate-600 pl-4 py-2.5 bg-slate-900/40 rounded-r pr-3 flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2 sm:gap-4 text-xs text-left"
               >
-                <div>
-                  <div className="font-bold text-slate-100">{entry.title}</div>
-                  <div className="text-slate-400 mt-0.5">{entry.description}</div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="font-bold text-slate-100 leading-snug">{entry.title}</div>
+                  <div className="text-slate-400 leading-relaxed break-words">{entry.description}</div>
                 </div>
-                <div className="text-right font-mono whitespace-nowrap">
+                <div className="shrink-0 font-mono flex sm:flex-col items-center sm:items-end justify-between gap-1">
                   {entry.sp_delta !== 0 && (
                     <span className={entry.sp_delta > 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
                       {entry.sp_delta > 0 ? `+${entry.sp_delta}` : entry.sp_delta} SP
+                    </span>
+                  )}
+                  {entry.reputation_delta !== 0 && (
+                    <span className={entry.reputation_delta > 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                      {entry.reputation_delta > 0 ? `+${entry.reputation_delta}` : entry.reputation_delta} Rep
                     </span>
                   )}
                   <div className="text-[10px] text-slate-500">

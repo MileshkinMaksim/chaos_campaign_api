@@ -1,24 +1,24 @@
 import math
-
 from datetime import datetime, timezone
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import ReputationRequirementNotMetError
 from app.db.database import get_db
 from app.db.models.contract import SignedContractModel
 from app.db.models.force import ForceModel
 from app.db.models.track_log import LogCategory, LogEventType
+from app.db.models.user import UserModel
+from app.dependencies.auth import get_current_user
 from app.dependencies.campaign import verify_force_ownership
 from app.schemas.contract import (
+    CompleteContractRequest,
     ContractNegotiationOffer,
     ContractResponse,
     ContractSignRequest,
     PayTransportRequest,
     SignedContractResponse,
-    CompleteContractRequest,
 )
 from app.services.log_service import TrackLogService
 from app.services.negotiation_engine import NegotiationEngine
@@ -33,6 +33,7 @@ async def get_available_contracts(
     employer: Optional[str] = Query(None, description="Фракция или наниматель"),
     location_hot_spot: Optional[str] = Query(None, description="Локация Hot Spot"),
     tag: Optional[str] = Query(None, description="Тег контракта"),
+    current_user: UserModel = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> List[ContractResponse]:
     contracts = s3_contract_storage.list_available_contracts(
@@ -41,13 +42,21 @@ async def get_available_contracts(
         tag=tag,
     )
     if force_id:
+        force_res = await db.execute(select(ForceModel).where(ForceModel.id == force_id))
+        target_force = force_res.scalar_one_or_none()
+        if not target_force:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Отряд с ID '{force_id}' не найден")
+        if target_force.owner_id != current_user.id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Нет прав для просмотра контрактов этого отряда")
+
         stmt = select(SignedContractModel.s3_contract_id).where(
             SignedContractModel.force_id == force_id,
-            SignedContractModel.status.in_(["ACTIVE", "COMPLETED"]),
+            SignedContractModel.status.in_(["ACTIVE", "COMPLETED", "FAILED"]),
         )
         taken_ids = set((await db.execute(stmt)).scalars().all())
         contracts = [c for c in contracts if c.id not in taken_ids]
     return contracts
+
 
 @router.get("/active", response_model=Optional[SignedContractResponse], summary="Текущий активный контракт отряда")
 async def get_active_contract(
@@ -92,23 +101,12 @@ async def negotiate_contract(
             detail=f"Контракт '{contract_id}' не найден в каталоге S3",
         )
 
-    try:
-        negotiated_contract = NegotiationEngine.validate_negotiation_offer(
-            force=force,
-            contract=contract,
-            requested_terms=offer.requested_terms,
-            scale=offer.scale,
-        )
-    except ReputationRequirementNotMetError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "error": "ReputationRequirementNotMetError",
-                "message": exc.message,
-                "required_reputation": exc.required,
-                "current_reputation": exc.current,
-            },
-        ) from exc
+    negotiated_contract = NegotiationEngine.validate_negotiation_offer(
+        force=force,
+        contract=contract,
+        requested_terms=offer.requested_terms,
+        scale=offer.scale,
+    )
 
     TrackLogService.record_event(
         db=db,
@@ -131,6 +129,7 @@ async def negotiate_contract(
     )
     await db.flush()
     return negotiated_contract
+
 
 @router.post(
     "/signed/{signed_contract_id}/pay-transport",
@@ -227,10 +226,9 @@ async def collect_monthly_base_pay(
 
     force.support_points += net_delta
     expired_exchange_sp = force.restricted_repair_sp
-    force.restricted_repair_sp = 0  # Неиспользованные Exchange SP сгорают в конце месяца
+    force.restricted_repair_sp = 0
     signed.months_paid += 1
 
-    # Сброс месячного лимита лечения ран пилотов (2 раны/мес.)
     for pilot in force.pilots:
         pilot.wounds_healed_this_month = 0
         db.add(pilot)
@@ -258,7 +256,6 @@ async def collect_monthly_base_pay(
     return SignedContractResponse.model_validate(signed)
 
 
-# 2. Разрыв контракта в любой момент (-3 репутации)
 @router.post(
     "/signed/{signed_contract_id}/breach",
     response_model=SignedContractResponse,
@@ -278,6 +275,7 @@ async def breach_contract(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Активный контракт не найден.")
 
     signed.status = "BREACHED"
+    signed.completed_at = datetime.now(timezone.utc)
     force.reputation_score -= 3
     force.restricted_repair_sp = 0
     db.add_all([force, signed])
@@ -288,7 +286,7 @@ async def breach_contract(
         contract_id=signed.id,
         category=LogCategory.NON_COMBAT,
         event_type=LogEventType.REPUTATION_CHANGED,
-        reputation_delta=-3,  
+        reputation_delta=-3,
         title=f"Контракт разорван: {signed.title} (-3 репутации)",
         description=(
             f"Отряд в одностороннем порядке разорвал контракт «{signed.title}» "
@@ -302,7 +300,6 @@ async def breach_contract(
     return SignedContractResponse.model_validate(signed)
 
 
-# 3. Завершение контракта после прохождения всех треков (Победа: +1 репутации, Поражение: 0)
 @router.post(
     "/signed/{signed_contract_id}/complete",
     response_model=SignedContractResponse,
@@ -335,6 +332,7 @@ async def complete_contract(
     rep_delta = 1 if is_victory else 0
 
     signed.status = "COMPLETED" if is_victory else "FAILED"
+    signed.completed_at = datetime.now(timezone.utc)
     force.reputation_score += rep_delta
     force.restricted_repair_sp = 0
     db.add_all([force, signed])
@@ -348,6 +346,7 @@ async def complete_contract(
         contract_id=signed.id,
         category=LogCategory.NON_COMBAT,
         event_type=LogEventType.CONTRACT_COMPLETED,
+        reputation_delta=rep_delta,
         title=f"Контракт завершён ({outcome_label}): {signed.title}",
         description=(
             f"Все треки контракта пройдены ({signed.tracks_completed}/{signed.intensity_tracks}). "
@@ -358,6 +357,7 @@ async def complete_contract(
     await db.commit()
     await db.refresh(signed)
     return SignedContractResponse.model_validate(signed)
+
 
 @router.post("/{contract_id}/sign", response_model=SignedContractResponse, summary="Подписание контракта отрядом")
 async def sign_contract(
@@ -386,16 +386,13 @@ async def sign_contract(
     req = payload or ContractSignRequest()
     final_terms = contract.terms
     if req.negotiated_terms is not None:
-        try:
-            validated = NegotiationEngine.validate_negotiation_offer(
-                force=force,
-                contract=contract,
-                requested_terms=req.negotiated_terms,
-                scale=req.scale,
-            )
-            final_terms = validated.terms
-        except ReputationRequirementNotMetError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message) from exc
+        validated = NegotiationEngine.validate_negotiation_offer(
+            force=force,
+            contract=contract,
+            requested_terms=req.negotiated_terms,
+            scale=req.scale,
+        )
+        final_terms = validated.terms
 
     signed = SignedContractModel(
         force_id=force.id,
@@ -433,5 +430,3 @@ async def sign_contract(
     await db.commit()
     await db.refresh(signed)
     return SignedContractResponse.model_validate(signed)
-
-

@@ -87,30 +87,48 @@ export const ContractNegotiationModal: React.FC<ContractNegotiationModalProps> =
     );
   };
 
+  const prevBasePay = shiftStep(BASE_PAY_STEPS, terms.base_pay_step, -1, 'min_base_pay_step');
+  const nextBasePay = shiftStep(BASE_PAY_STEPS, terms.base_pay_step, 1, 'min_base_pay_step');
+
+  const prevCommand = shiftStep(COMMAND_RIGHTS_STEPS, terms.command_rights_step, -1, 'min_command_rights_step');
+  const nextCommand = shiftStep(COMMAND_RIGHTS_STEPS, terms.command_rights_step, 1, 'min_command_rights_step');
+
+  const prevSalvage = shiftStep(SALVAGE_RIGHTS_STEPS, terms.salvage_rights_step, -1, 'min_salvage_rights_step');
+  const nextSalvage = shiftStep(SALVAGE_RIGHTS_STEPS, terms.salvage_rights_step, 1, 'min_salvage_rights_step');
+
+  const prevSupport = shiftStep(SUPPORT_RIGHTS_STEPS, terms.support_rights_step, -1, 'min_support_rights_step');
+  const nextSupport = shiftStep(SUPPORT_RIGHTS_STEPS, terms.support_rights_step, 1, 'min_support_rights_step');
+
+  const prevTransport = shiftStep(TRANSPORT_STEPS, terms.transport_step, -1, 'min_transport_step');
+  const nextTransport = shiftStep(TRANSPORT_STEPS, terms.transport_step, 1, 'min_transport_step');
+
+  const monthlyBasePayPreview = Math.round(500 * scale * (terms.base_payment_percent / 100));
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-bt-card border border-bt-border rounded-xl max-w-2xl w-full p-6 space-y-5 shadow-2xl">
+      <div className="bg-bt-card border border-bt-border rounded-xl max-w-2xl w-full p-6 space-y-5 shadow-2xl text-left">
         {/* Заголовок */}
-        <div className="flex justify-between items-center border-b border-bt-border pb-4">
-          <div className="flex items-center gap-2.5">
-            <Handshake className="w-6 h-6 text-bt-amber" />
-            <div>
-              <h2 className="text-lg font-bold text-white">Переговоры по контракту</h2>
-              <p className="text-xs text-slate-400">
+        <div className="flex justify-between items-start gap-3 border-b border-bt-border pb-4">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Handshake className="w-6 h-6 text-bt-amber shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <h2 className="text-lg font-bold text-white leading-tight">Переговоры по контракту</h2>
+              <p className="text-xs text-slate-400 mt-0.5 truncate">
                 {contract.title} — {contract.employer}
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-white p-1 rounded transition-colors"
+            className="text-slate-400 hover:text-white p-1 rounded transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Масштаб контракта (Scale) и баланс репутации */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-900 p-3.5 rounded-lg border border-bt-border/70 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-900 p-3.5 rounded-lg border border-bt-border/70 text-xs text-left">
           <div>
             <span className="text-slate-400 block text-[10px] uppercase font-bold mb-1">
               Масштаб (Scale)
@@ -138,7 +156,7 @@ export const ContractNegotiationModal: React.FC<ContractNegotiationModalProps> =
               Бюджет репутации
             </span>
             <span className="font-mono font-bold text-sm text-bt-green flex items-center gap-1 mt-0.5">
-              <ShieldCheck className="w-4 h-4" /> {balance.requiredReputation} / {balance.maxUsableReputation} pts
+              <ShieldCheck className="w-4 h-4 shrink-0" /> {balance.requiredReputation} / {balance.maxUsableReputation} pts
             </span>
             <span className="text-[10px] text-slate-500">
               Всего у отряда: {userReputation} pts (не сгорают)
@@ -159,7 +177,7 @@ export const ContractNegotiationModal: React.FC<ContractNegotiationModalProps> =
         </div>
 
         {(errorMessage || !balance.isValid) && (
-          <div className="bg-red-950/70 border border-bt-red/60 text-red-200 p-3 rounded text-xs flex items-center gap-2">
+          <div className="bg-red-950/70 border border-bt-red/60 text-red-200 p-3 rounded text-xs flex items-center gap-2 text-left">
             <AlertTriangle className="w-4 h-4 flex-shrink-0 text-bt-red" />
             <span>
               {errorMessage ||
@@ -172,36 +190,43 @@ export const ContractNegotiationModal: React.FC<ContractNegotiationModalProps> =
 
         <form onSubmit={handleSubmit} className="space-y-3">
           {/* 1. Base Pay */}
-          <div className="flex items-center justify-between bg-slate-900/80 border border-bt-border/60 rounded-lg px-4 py-2.5">
-            <div>
-              <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between gap-3 bg-slate-900/80 border border-bt-border/60 rounded-lg px-4 py-2.5 text-left">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold text-white uppercase">Base Pay (Базовая оплата)</span>
+                {isLocked('base_pay') && (
+                  <span className="text-[10px] text-bt-red flex items-center gap-0.5 font-mono">
+                    <Lock className="w-3 h-3" /> Nonnegotiable
+                  </span>
+                )}
                 {renderStepDelta(contract.terms.base_pay_step, terms.base_pay_step)}
               </div>
-              <span className="text-[11px] font-mono text-slate-400">
-                Шаг {terms.base_pay_step} → <strong className="text-bt-amber">{terms.base_payment_percent}%</strong> ({500 * scale * (terms.base_payment_percent / 100)} SP / мес)
-              </span>
+              <div className="text-[11px] font-mono text-slate-400">
+                Шаг {terms.base_pay_step} → <strong className="text-bt-amber">{terms.base_payment_percent}%</strong> ({monthlyBasePayPreview} SP / мес)
+              </div>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                disabled={isLocked('base_pay')}
+                disabled={isLocked('base_pay') || !prevBasePay}
                 onClick={() => {
-                  const prev = shiftStep(BASE_PAY_STEPS, terms.base_pay_step, -1, 'min_base_pay_step');
-                  if (prev) setTerms({ ...terms, base_pay_step: prev.step, base_payment_percent: prev.value });
+                  if (prevBasePay) {
+                    setTerms({ ...terms, base_pay_step: prevBasePay.step, base_payment_percent: prevBasePay.value });
+                  }
                 }}
-                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30"
+                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <ArrowDown className="w-4 h-4 text-slate-300" />
               </button>
               <button
                 type="button"
-                disabled={isLocked('base_pay')}
+                disabled={isLocked('base_pay') || !nextBasePay}
                 onClick={() => {
-                  const next = shiftStep(BASE_PAY_STEPS, terms.base_pay_step, 1, 'min_base_pay_step');
-                  if (next) setTerms({ ...terms, base_pay_step: next.step, base_payment_percent: next.value });
+                  if (nextBasePay) {
+                    setTerms({ ...terms, base_pay_step: nextBasePay.step, base_payment_percent: nextBasePay.value });
+                  }
                 }}
-                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30"
+                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <ArrowUp className="w-4 h-4 text-bt-amber" />
               </button>
@@ -209,9 +234,9 @@ export const ContractNegotiationModal: React.FC<ContractNegotiationModalProps> =
           </div>
 
           {/* 2. Command Rights */}
-          <div className="flex items-center justify-between bg-slate-900/80 border border-bt-border/60 rounded-lg px-4 py-2.5">
-            <div>
-              <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between gap-3 bg-slate-900/80 border border-bt-border/60 rounded-lg px-4 py-2.5 text-left">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold text-white uppercase">Command Rights (Командование)</span>
                 {isLocked('command_rights') && (
                   <span className="text-[10px] text-bt-red flex items-center gap-0.5 font-mono">
@@ -220,30 +245,32 @@ export const ContractNegotiationModal: React.FC<ContractNegotiationModalProps> =
                 )}
                 {renderStepDelta(contract.terms.command_rights_step, terms.command_rights_step)}
               </div>
-              <span className="text-[11px] font-mono text-slate-400">
+              <div className="text-[11px] font-mono text-slate-400">
                 Шаг {terms.command_rights_step} → <strong className="text-white">{terms.command_rights}</strong>
-              </span>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                disabled={isLocked('command_rights')}
+                disabled={isLocked('command_rights') || !prevCommand}
                 onClick={() => {
-                  const prev = shiftStep(COMMAND_RIGHTS_STEPS, terms.command_rights_step, -1, 'min_command_rights_step');
-                  if (prev) setTerms({ ...terms, command_rights_step: prev.step, command_rights: prev.value });
+                  if (prevCommand) {
+                    setTerms({ ...terms, command_rights_step: prevCommand.step, command_rights: prevCommand.value });
+                  }
                 }}
-                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30"
+                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <ArrowDown className="w-4 h-4 text-slate-300" />
               </button>
               <button
                 type="button"
-                disabled={isLocked('command_rights')}
+                disabled={isLocked('command_rights') || !nextCommand}
                 onClick={() => {
-                  const next = shiftStep(COMMAND_RIGHTS_STEPS, terms.command_rights_step, 1, 'min_command_rights_step');
-                  if (next) setTerms({ ...terms, command_rights_step: next.step, command_rights: next.value });
+                  if (nextCommand) {
+                    setTerms({ ...terms, command_rights_step: nextCommand.step, command_rights: nextCommand.value });
+                  }
                 }}
-                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30"
+                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <ArrowUp className="w-4 h-4 text-bt-amber" />
               </button>
@@ -251,50 +278,53 @@ export const ContractNegotiationModal: React.FC<ContractNegotiationModalProps> =
           </div>
 
           {/* 3. Salvage Rights */}
-          <div className="flex items-center justify-between bg-slate-900/80 border border-bt-border/60 rounded-lg px-4 py-2.5">
-            <div>
-              <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between gap-3 bg-slate-900/80 border border-bt-border/60 rounded-lg px-4 py-2.5 text-left">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold text-white uppercase">Salvage Rights (Трофеи)</span>
+                {isLocked('salvage_rights') && (
+                  <span className="text-[10px] text-bt-red flex items-center gap-0.5 font-mono">
+                    <Lock className="w-3 h-3" /> Nonnegotiable
+                  </span>
+                )}
                 {renderStepDelta(contract.terms.salvage_rights_step, terms.salvage_rights_step)}
               </div>
-              <span className="text-[11px] font-mono text-slate-400">
+              <div className="text-[11px] font-mono text-slate-400">
                 Шаг {terms.salvage_rights_step} → <strong className="text-white">{terms.salvage_rights} ({terms.salvage_rights_percent}%)</strong>
-              </span>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                disabled={isLocked('salvage_rights')}
+                disabled={isLocked('salvage_rights') || !prevSalvage}
                 onClick={() => {
-                  const prev = shiftStep(SALVAGE_RIGHTS_STEPS, terms.salvage_rights_step, -1, 'min_salvage_rights_step');
-                  if (prev) {
+                  if (prevSalvage) {
                     setTerms({
                       ...terms,
-                      salvage_rights_step: prev.step,
-                      salvage_rights: prev.value,
-                      salvage_rights_percent: prev.percent ?? 0,
+                      salvage_rights_step: prevSalvage.step,
+                      salvage_rights: prevSalvage.value,
+                      salvage_rights_percent: prevSalvage.percent ?? 0,
                     });
                   }
                 }}
-                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30"
+                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <ArrowDown className="w-4 h-4 text-slate-300" />
               </button>
               <button
                 type="button"
-                disabled={isLocked('salvage_rights')}
+                disabled={isLocked('salvage_rights') || !nextSalvage}
                 onClick={() => {
-                  const next = shiftStep(SALVAGE_RIGHTS_STEPS, terms.salvage_rights_step, 1, 'min_salvage_rights_step');
-                  if (next) {
+                  if (nextSalvage) {
                     setTerms({
                       ...terms,
-                      salvage_rights_step: next.step,
-                      salvage_rights: next.value,
-                      salvage_rights_percent: next.percent ?? 0,
+                      salvage_rights_step: nextSalvage.step,
+                      salvage_rights: nextSalvage.value,
+                      salvage_rights_percent: nextSalvage.percent ?? 0,
                     });
                   }
                 }}
-                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30"
+                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <ArrowUp className="w-4 h-4 text-bt-amber" />
               </button>
@@ -302,50 +332,53 @@ export const ContractNegotiationModal: React.FC<ContractNegotiationModalProps> =
           </div>
 
           {/* 4. Support Rights */}
-          <div className="flex items-center justify-between bg-slate-900/80 border border-bt-border/60 rounded-lg px-4 py-2.5">
-            <div>
-              <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between gap-3 bg-slate-900/80 border border-bt-border/60 rounded-lg px-4 py-2.5 text-left">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold text-white uppercase">Support Rights (Компенсация)</span>
+                {isLocked('support_rights') && (
+                  <span className="text-[10px] text-bt-red flex items-center gap-0.5 font-mono">
+                    <Lock className="w-3 h-3" /> Nonnegotiable
+                  </span>
+                )}
                 {renderStepDelta(contract.terms.support_rights_step, terms.support_rights_step)}
               </div>
-              <span className="text-[11px] font-mono text-slate-400">
+              <div className="text-[11px] font-mono text-slate-400">
                 Шаг {terms.support_rights_step} → <strong className="text-white">{terms.support_rights} ({terms.support_rights_percent}%)</strong>
-              </span>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                disabled={isLocked('support_rights')}
+                disabled={isLocked('support_rights') || !prevSupport}
                 onClick={() => {
-                  const prev = shiftStep(SUPPORT_RIGHTS_STEPS, terms.support_rights_step, -1, 'min_support_rights_step');
-                  if (prev) {
+                  if (prevSupport) {
                     setTerms({
                       ...terms,
-                      support_rights_step: prev.step,
-                      support_rights: prev.value,
-                      support_rights_percent: prev.percent ?? 0,
+                      support_rights_step: prevSupport.step,
+                      support_rights: prevSupport.value,
+                      support_rights_percent: prevSupport.percent ?? 0,
                     });
                   }
                 }}
-                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30"
+                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <ArrowDown className="w-4 h-4 text-slate-300" />
               </button>
               <button
                 type="button"
-                disabled={isLocked('support_rights')}
+                disabled={isLocked('support_rights') || !nextSupport}
                 onClick={() => {
-                  const next = shiftStep(SUPPORT_RIGHTS_STEPS, terms.support_rights_step, 1, 'min_support_rights_step');
-                  if (next) {
+                  if (nextSupport) {
                     setTerms({
                       ...terms,
-                      support_rights_step: next.step,
-                      support_rights: next.value,
-                      support_rights_percent: next.percent ?? 0,
+                      support_rights_step: nextSupport.step,
+                      support_rights: nextSupport.value,
+                      support_rights_percent: nextSupport.percent ?? 0,
                     });
                   }
                 }}
-                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30"
+                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <ArrowUp className="w-4 h-4 text-bt-amber" />
               </button>
@@ -353,36 +386,43 @@ export const ContractNegotiationModal: React.FC<ContractNegotiationModalProps> =
           </div>
 
           {/* 5. Transportation */}
-          <div className="flex items-center justify-between bg-slate-900/80 border border-bt-border/60 rounded-lg px-4 py-2.5">
-            <div>
-              <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between gap-3 bg-slate-900/80 border border-bt-border/60 rounded-lg px-4 py-2.5 text-left">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold text-white uppercase">Transportation (Перевозка)</span>
+                {isLocked('transport') && (
+                  <span className="text-[10px] text-bt-red flex items-center gap-0.5 font-mono">
+                    <Lock className="w-3 h-3" /> Nonnegotiable
+                  </span>
+                )}
                 {renderStepDelta(contract.terms.transport_step, terms.transport_step)}
               </div>
-              <span className="text-[11px] font-mono text-slate-400">
+              <div className="text-[11px] font-mono text-slate-400">
                 Шаг {terms.transport_step} → <strong className="text-white">{terms.transport_coverage_percent}%</strong>
-              </span>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                disabled={isLocked('transport')}
+                disabled={isLocked('transport') || !prevTransport}
                 onClick={() => {
-                  const prev = shiftStep(TRANSPORT_STEPS, terms.transport_step, -1, 'min_transport_step');
-                  if (prev) setTerms({ ...terms, transport_step: prev.step, transport_coverage_percent: prev.value });
+                  if (prevTransport) {
+                    setTerms({ ...terms, transport_step: prevTransport.step, transport_coverage_percent: prevTransport.value });
+                  }
                 }}
-                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30"
+                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <ArrowDown className="w-4 h-4 text-slate-300" />
               </button>
               <button
                 type="button"
-                disabled={isLocked('transport')}
+                disabled={isLocked('transport') || !nextTransport}
                 onClick={() => {
-                  const next = shiftStep(TRANSPORT_STEPS, terms.transport_step, 1, 'min_transport_step');
-                  if (next) setTerms({ ...terms, transport_step: next.step, transport_coverage_percent: next.value });
+                  if (nextTransport) {
+                    setTerms({ ...terms, transport_step: nextTransport.step, transport_coverage_percent: nextTransport.value });
+                  }
                 }}
-                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30"
+                className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-bt-border rounded disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <ArrowUp className="w-4 h-4 text-bt-amber" />
               </button>

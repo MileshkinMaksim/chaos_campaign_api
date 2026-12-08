@@ -2,7 +2,6 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import InsufficientSupportPointsError
 from app.db.database import get_db
 from app.db.models.force import ForceModel
 from app.db.models.track_log import LogCategory
@@ -63,16 +62,6 @@ async def complete_track(
         )
         await db.commit()
         return result
-    except InsufficientSupportPointsError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "error": "InsufficientSupportPointsError",
-                "message": exc.message,
-                "required_sp": exc.required,
-                "available_sp": exc.available,
-            },
-        ) from exc
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

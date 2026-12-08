@@ -132,6 +132,7 @@ class TrackService:
                         title=f"Пилот погиб в бою (KIA): {pilot.name}",
                         description=f"Пилот {pilot.name} погиб при выполнении трека {track_id}.",
                     )
+                    continue
 
                 sp_xp = perf.sp_allocated_to_xp
                 mvp_xp = MVP_BONUS_XP if perf.is_mvp else 0

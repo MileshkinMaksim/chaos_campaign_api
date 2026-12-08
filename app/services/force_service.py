@@ -89,18 +89,19 @@ class ForceService:
             pilot = next((p for p in force.pilots if p.id == pilot_id), None)
             if not pilot:
                 raise ValueError("Пилот не найден в составе этого отряда")
-            if pilot.is_dead:
-                raise ValueError("Невозможно назначить погибшего пилота на мех")
-            for u in force.units:
-                if u.assigned_pilot_id == pilot.id and u.id != unit.id:
-                    u.assigned_pilot_id = None
             unit.assigned_pilot_id = pilot.id
         else:
             unit.assigned_pilot_id = None
 
         await db.commit()
-        await db.refresh(force)
-        return force
+
+        stmt = (
+            select(ForceModel)
+            .where(ForceModel.id == force.id)
+            .options(selectinload(ForceModel.units), selectinload(ForceModel.pilots))
+            .execution_options(populate_existing=True)
+        )
+        return (await db.execute(stmt)).scalar_one()
 
     @classmethod
     async def delete_force(cls, db: AsyncSession, force: ForceModel) -> None:

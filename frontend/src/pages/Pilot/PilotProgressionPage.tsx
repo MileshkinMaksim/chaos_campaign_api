@@ -3,22 +3,23 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { pilotsApi } from '../../api/services';
 import * as T from '../../types';
-import { 
-  getGunneryUpgradeCost, 
-  getPilotingUpgradeCost, 
-  getEdgeUpgradeCost, 
-  getNextSPACost 
+import {
+  getGunneryUpgradeCost,
+  getPilotingUpgradeCost,
+  getEdgeUpgradeCost,
+  getNextSPACost,
 } from '../../utils/xpCalculator';
-import { 
-  Award, 
-  Zap, 
-  Crosshair, 
-  Shield, 
-  ChevronLeft, 
-  Sparkles, 
-  PlusCircle, 
+import {
+  Award,
+  Zap,
+  Crosshair,
+  Shield,
+  ChevronLeft,
+  Sparkles,
+  PlusCircle,
   CheckCircle2,
   RotateCcw,
+  Skull,
 } from 'lucide-react';
 
 const PRESET_ABILITIES = [
@@ -46,10 +47,17 @@ export const PilotProgressionPage: React.FC = () => {
 
   const upgradeMutation = useMutation({
     mutationFn: (request: T.PilotUpgradeRequest) => pilotsApi.upgradePilot(id!, request),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['pilot', id] });
+    onSuccess: (updatedPilot) => {
+      queryClient.setQueryData(['pilot', id], updatedPilot);
+      if (updatedPilot.force_id) {
+        queryClient.invalidateQueries({ queryKey: ['force', updatedPilot.force_id] });
+      }
       setSelectedAbility('');
       setCustomAbility('');
+    },
+    onError: (err: any) => {
+      const detail = err?.response?.data?.detail;
+      alert(typeof detail === 'string' ? detail : 'Не удалось улучшить навык пилота');
     },
   });
 
@@ -69,7 +77,6 @@ export const PilotProgressionPage: React.FC = () => {
     },
   });
 
-
   if (isLoading) {
     return (
       <div className="min-h-screen bg-bt-bg text-white flex items-center justify-center font-mono">
@@ -87,6 +94,7 @@ export const PilotProgressionPage: React.FC = () => {
             Не удалось загрузить данные пилота или идентификатор указан неверно.
           </p>
           <button
+            type="button"
             onClick={() => navigate(-1)}
             className="bg-bt-amber text-slate-950 font-bold px-4 py-2 rounded text-sm hover:bg-amber-600 transition-colors"
           >
@@ -105,7 +113,7 @@ export const PilotProgressionPage: React.FC = () => {
   const handleAbilityUpgrade = (e: React.FormEvent) => {
     e.preventDefault();
     const abilityName = customAbility.trim() || selectedAbility;
-    if (!abilityName || !spaCost || pilot.experience_points < spaCost) return;
+    if (!abilityName || !spaCost || pilot.experience_points < spaCost || pilot.is_dead) return;
 
     upgradeMutation.mutate({
       upgrade_type: 'ability',
@@ -113,7 +121,6 @@ export const PilotProgressionPage: React.FC = () => {
     });
   };
 
-  
   const spentXp = pilot.total_xp_earned - pilot.experience_points;
 
   const handleReset = () => {
@@ -127,12 +134,13 @@ export const PilotProgressionPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-bt-bg text-white flex flex-col items-center p-6">
+    <div className="min-h-screen bg-bt-bg text-white flex flex-col items-center p-6 text-left">
       <div className="w-full max-w-5xl space-y-6">
         {/* Шапка */}
-        <div className="flex justify-between items-center border-b border-bt-border pb-4">
+        <div className="flex flex-wrap justify-between items-center gap-4 border-b border-bt-border pb-4">
           <div className="flex items-center gap-3">
             <button
+              type="button"
               onClick={() => navigate(pilot.force_id ? `/forces/${pilot.force_id}` : '/')}
               className="p-2 bg-slate-900 border border-bt-border rounded text-slate-400 hover:text-white hover:border-bt-amber transition-colors"
               title="Назад в терминал отряда"
@@ -174,6 +182,7 @@ export const PilotProgressionPage: React.FC = () => {
                 </span>
               </div>
             </div>
+
             <button
               type="button"
               onClick={handleReset}
@@ -190,6 +199,13 @@ export const PilotProgressionPage: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {pilot.is_dead && (
+          <div className="bg-red-950/70 border border-red-500/50 text-red-200 px-4 py-3 rounded-lg text-xs flex items-center gap-2">
+            <Skull className="w-4 h-4 text-red-400 shrink-0" />
+            <span>Пилот погиб в бою (KIA). Повышение квалификации и сброс навыков недоступны.</span>
+          </div>
+        )}
 
         {/* Сетка навыков */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -210,7 +226,8 @@ export const PilotProgressionPage: React.FC = () => {
             <div className="border-t border-bt-border/60 pt-4">
               {gunneryCost !== null ? (
                 <button
-                  disabled={pilot.experience_points < gunneryCost || upgradeMutation.isPending}
+                  type="button"
+                  disabled={pilot.is_dead || pilot.experience_points < gunneryCost || upgradeMutation.isPending}
                   onClick={() => upgradeMutation.mutate({ upgrade_type: 'gunnery' })}
                   className="w-full py-2 px-3 bg-bt-amber/20 hover:bg-bt-amber border border-bt-amber/50 hover:border-bt-amber text-bt-amber hover:text-slate-950 font-bold text-xs rounded transition-all disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                 >
@@ -241,7 +258,8 @@ export const PilotProgressionPage: React.FC = () => {
             <div className="border-t border-bt-border/60 pt-4">
               {pilotingCost !== null ? (
                 <button
-                  disabled={pilot.experience_points < pilotingCost || upgradeMutation.isPending}
+                  type="button"
+                  disabled={pilot.is_dead || pilot.experience_points < pilotingCost || upgradeMutation.isPending}
                   onClick={() => upgradeMutation.mutate({ upgrade_type: 'piloting' })}
                   className="w-full py-2 px-3 bg-bt-amber/20 hover:bg-bt-amber border border-bt-amber/50 hover:border-bt-amber text-bt-amber hover:text-slate-950 font-bold text-xs rounded transition-all disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                 >
@@ -272,7 +290,8 @@ export const PilotProgressionPage: React.FC = () => {
             <div className="border-t border-bt-border/60 pt-4">
               {edgeCost !== null ? (
                 <button
-                  disabled={pilot.experience_points < edgeCost || upgradeMutation.isPending}
+                  type="button"
+                  disabled={pilot.is_dead || pilot.experience_points < edgeCost || upgradeMutation.isPending}
                   onClick={() => upgradeMutation.mutate({ upgrade_type: 'edge' })}
                   className="w-full py-2 px-3 bg-bt-amber/20 hover:bg-bt-amber border border-bt-amber/50 hover:border-bt-amber text-bt-amber hover:text-slate-950 font-bold text-xs rounded transition-all disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                 >
@@ -339,18 +358,18 @@ export const PilotProgressionPage: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Выбор из готовых пресетов */}
                 <div>
                   <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">
                     Выберите из списка
                   </label>
                   <select
                     value={selectedAbility}
+                    disabled={pilot.is_dead}
                     onChange={(e) => {
                       setSelectedAbility(e.target.value);
                       setCustomAbility('');
                     }}
-                    className="w-full bg-slate-900 border border-bt-border rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-bt-amber"
+                    className="w-full bg-slate-900 border border-bt-border rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-bt-amber disabled:opacity-40"
                   >
                     <option value="">-- Выберите способность --</option>
                     {PRESET_ABILITIES.filter(
@@ -363,20 +382,20 @@ export const PilotProgressionPage: React.FC = () => {
                   </select>
                 </div>
 
-                {/* Свой вариант названия */}
                 <div>
                   <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">
                     Или введите кастомное название
                   </label>
                   <input
                     type="text"
+                    disabled={pilot.is_dead}
                     placeholder="Например: Eagle Eye"
                     value={customAbility}
                     onChange={(e) => {
                       setCustomAbility(e.target.value);
                       setSelectedAbility('');
                     }}
-                    className="w-full bg-slate-900 border border-bt-border rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-bt-amber"
+                    className="w-full bg-slate-900 border border-bt-border rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-bt-amber disabled:opacity-40"
                   />
                 </div>
               </div>
@@ -384,6 +403,7 @@ export const PilotProgressionPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={
+                  pilot.is_dead ||
                   (!selectedAbility && !customAbility.trim()) ||
                   pilot.experience_points < spaCost ||
                   upgradeMutation.isPending

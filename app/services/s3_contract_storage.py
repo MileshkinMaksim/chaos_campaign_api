@@ -1,5 +1,6 @@
 import json
 import logging
+import threading
 from typing import Any, Dict, List, Optional
 import boto3
 from botocore.client import Config
@@ -137,7 +138,6 @@ DEFAULT_DRACONIS_REACH_CONTRACTS: List[Dict[str, Any]] = [
         },
         "negotiation_rules": {"nonnegotiable_fields": ["action_type", "command_rights"]},
         "special_rules": {
-            "bonus": "Escobar offers a special battlefield loss term. The mercenary can purchase one ’Mech of the same class as any ’Mech lost in battle during this contract, for half purchase price. He can do this once per weight class (light, medium, heavy, assault).",
             "victory": "Escobar’s player is deemed to be victorious in this contract if they successfully complete half or more of the Meeting Engagement tracks and do not break contract. The Raven player is victorious if they win the Extraction track. If the Raven player is detained by Clan Sea Fox or if the Raven player wins more of the Meeting Engagement tracks but declines to play the Extraction track or does not successfully complete the Extraction track, then there is no victor in this hot spot.",
         },
     },
@@ -155,6 +155,7 @@ class S3ContractStorage:
         self._memory_store: Dict[str, Dict[str, Any]] = {
             item["id"]: item for item in DEFAULT_DRACONIS_REACH_CONTRACTS
         }
+        self._index_lock = threading.Lock()
         self._s3_available: Optional[bool] = None
         self._client = boto3.client(
             "s3",
@@ -241,27 +242,28 @@ class S3ContractStorage:
 
         if self._ensure_bucket_and_seed():
             key = f"{self.PREFIX}{cid}.json"
-            self._client.put_object(
-                Bucket=settings.S3_BUCKET_NAME,
-                Key=key,
-                Body=json.dumps(contract_data, ensure_ascii=False, indent=2).encode("utf-8"),
-                ContentType="application/json",
-            )
-            index = [item for item in self._load_index() if item["id"] != cid]
-            index.append({
-                "id": cid,
-                "s3_key": key,
-                "employer": contract_data["employer"],
-                "location_hot_spot": contract_data["location_hot_spot"],
-                "action_type": contract_data.get("action_type", ""),
-                "tags": contract_data.get("tags", []),
-            })
-            self._client.put_object(
-                Bucket=settings.S3_BUCKET_NAME,
-                Key=self.INDEX_KEY,
-                Body=json.dumps({"contracts": index}, ensure_ascii=False, indent=2).encode("utf-8"),
-                ContentType="application/json",
-            )
+            with self._index_lock:
+                self._client.put_object(
+                    Bucket=settings.S3_BUCKET_NAME,
+                    Key=key,
+                    Body=json.dumps(contract_data, ensure_ascii=False, indent=2).encode("utf-8"),
+                    ContentType="application/json",
+                )
+                index = [item for item in self._load_index() if item["id"] != cid]
+                index.append({
+                    "id": cid,
+                    "s3_key": key,
+                    "employer": contract_data["employer"],
+                    "location_hot_spot": contract_data["location_hot_spot"],
+                    "action_type": contract_data.get("action_type", ""),
+                    "tags": contract_data.get("tags", []),
+                })
+                self._client.put_object(
+                    Bucket=settings.S3_BUCKET_NAME,
+                    Key=self.INDEX_KEY,
+                    Body=json.dumps({"contracts": index}, ensure_ascii=False, indent=2).encode("utf-8"),
+                    ContentType="application/json",
+                )
 
         return ContractResponse(**contract_data)
     

@@ -214,11 +214,18 @@ async def import_force_roster(
                 force_id=force.id,
                 name=pilot_data["name"],
                 gunnery=pilot_data.get("gunnery", 4),
-                piloting=pilot_data.get("piloting", 5)
+                piloting=pilot_data.get("piloting", 5),
+                base_gunnery=pilot_data.get("gunnery", 4),
+                base_piloting=pilot_data.get("piloting", 5),
             )
             db.add(pilot)
 
-        await db.flush()
-        return force
+        await db.commit()
+        stmt = (
+            select(ForceModel)
+            .where(ForceModel.id == force.id)
+            .options(selectinload(ForceModel.units), selectinload(ForceModel.pilots))
+        )
+        return (await db.execute(stmt)).scalar_one()
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Ошибка парсинга файла: {str(e)}")

@@ -17,19 +17,19 @@ export const authApi = {
 
 export const forcesApi = {
   getStartingOptions: () =>
-    apiClient.get<T.StartingOptionsResponse>('/forces/starting-options').then(r => r.data),
+    apiClient.get<T.StartingOptionsResponse>('/forces/starting-options').then((r) => r.data),
   createForce: (data: T.ForceCreate) =>
-    apiClient.post<T.ForceResponse>('/forces/', data).then(r => r.data),
+    apiClient.post<T.ForceResponse>('/forces/', data).then((r) => r.data),
   getMyForces: () =>
-    apiClient.get<T.ForceResponse[]>('/forces/me').then(r => r.data),
+    apiClient.get<T.ForceResponse[]>('/forces/me').then((r) => r.data),
   getForce: (id: string) =>
-    apiClient.get<T.ForceResponse>(`/forces/${id}`).then(r => r.data),
+    apiClient.get<T.ForceResponse>(`/forces/${id}`).then((r) => r.data),
   assignPilot: (forceId: string, data: T.AssignPilotRequest) =>
-    apiClient.post<T.ForceResponse>(`/forces/${forceId}/assign-pilot`, data).then(r => r.data),
+    apiClient.post<T.ForceResponse>(`/forces/${forceId}/assign-pilot`, data).then((r) => r.data),
   deleteForce: (forceId: string) =>
-    apiClient.delete(`/forces/${forceId}`).then(r => r.data),
+    apiClient.delete(`/forces/${forceId}`).then((r) => r.data),
   exportRecordSheet: (forceId: string) =>
-    apiClient.get(`/forces/${forceId}/export`, { responseType: 'blob' }).then(r => r.data),
+    apiClient.get(`/forces/${forceId}/export`, { responseType: 'blob' }).then((r) => r.data),
 };
 
 export const pilotsApi = {
@@ -54,10 +54,17 @@ export const pilotsApi = {
     apiClient
       .post<T.ForceResponse>('/pilots/hire', payload, { params: { force_id: forceId } })
       .then((r) => r.data),
+  dismissPilot: (pilotId: string) =>
+    apiClient.delete<T.ForceResponse>(`/pilots/${pilotId}`).then((r) => r.data),
 };
 
 export const contractsApi = {
-  getAvailableContracts: (params?: { employer?: string; location_hot_spot?: string; tag?: string }) =>
+  getAvailableContracts: (params?: {
+    force_id?: string;
+    employer?: string;
+    location_hot_spot?: string;
+    tag?: string;
+  }) =>
     apiClient.get<T.ContractResponse[]>('/contracts/available', { params }).then((r) => r.data),
 
   getActiveContract: (forceId: string) =>
@@ -95,7 +102,7 @@ export const contractsApi = {
   completeSignedContract: (
     signedContractId: string,
     forceId: string,
-    payload: { outcome: 'VICTORY' | 'DEFEAT' ;}
+    payload: { outcome: 'VICTORY' | 'DEFEAT' }
   ) =>
     apiClient
       .post<T.SignedContractResponse>(`/contracts/signed/${signedContractId}/complete`, payload, {
@@ -121,8 +128,12 @@ export const contractsApi = {
       )
       .then((r) => r.data),
 
-  generateContract: () =>
-    apiClient.post<T.ContractResponse>('/generator/contract', {}).then((r) => r.data),
+  generateContract: (payload?: {
+    employer?: string;
+    target_faction?: string;
+    location_hot_spot?: string;
+  }) =>
+    apiClient.post<T.ContractResponse>('/generator/contract', payload ?? {}).then((r) => r.data),
 
   breachContract: (signedContractId: string, forceId: string) =>
     apiClient
@@ -198,5 +209,10 @@ export const logisticsApi = {
   ) =>
     apiClient
       .post<T.ForceResponse>('/logistics/ransom', payload, { params: { force_id: forceId } })
+      .then((r) => r.data),
+
+  scrapUnit: (forceId: string, unitId: string) =>
+    apiClient
+      .post<T.ForceResponse>('/logistics/scrap', { unit_id: unitId }, { params: { force_id: forceId } })
       .then((r) => r.data),
 };

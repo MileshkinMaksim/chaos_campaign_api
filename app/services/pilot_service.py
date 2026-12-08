@@ -1,10 +1,13 @@
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.exceptions import InsufficientSupportPointsError
 from app.core.exceptions import InsufficientXPError
 from app.db.models.force import ForceModel
 from app.db.models.pilot import PilotModel
+from app.db.models.contract import SignedContractModel
 from app.db.models.track_log import LogCategory, LogEventType
 from app.services.log_service import TrackLogService
 from app.services.logistics_service import LogisticsService
@@ -47,6 +50,9 @@ class PilotService:
         :raises InsufficientXPError: Если у пилота недостаточно experience_points.
         :raises ValueError: Если достигнут лимит развития параметра.
         """
+        if pilot.is_dead:
+            raise ValueError("Погибший пилот (KIA) не может улучшать навыки.")
+        
         if isinstance(request, SkillUpgrade):
             if request.upgrade_type == "gunnery":
                 cost = GUNNERY_UPGRADE_COSTS.get(pilot.gunnery)
@@ -220,3 +226,44 @@ class PilotService:
         await db.commit()
         await db.refresh(force)
         return force
+
+    @classmethod
+    async def dismiss_pilot(cls, db: AsyncSession, pilot: PilotModel) -> ForceModel:
+        """FR-12: Отвязка и увольнение пилота из ростера отряда."""
+        force_stmt = (
+            select(ForceModel)
+            .where(ForceModel.id == pilot.force_id)
+            .options(selectinload(ForceModel.units), selectinload(ForceModel.pilots))
+            .execution_options(populate_existing=True)
+        )
+        force = (await db.execute(force_stmt)).scalar_one()
+
+        for unit in force.units:
+            if unit.assigned_pilot_id == pilot.id:
+                unit.assigned_pilot_id = None
+                db.add(unit)
+
+        contract_stmt = (
+            select(SignedContractModel)
+            .where(SignedContractModel.force_id == force.id, SignedContractModel.status == "ACTIVE")
+            .order_by(SignedContractModel.signed_at.desc())
+        )
+        active_contract = (await db.execute(contract_stmt)).scalars().first()
+
+        TrackLogService.record_event(
+            db=db,
+            force_id=force.id,
+            contract_id=active_contract.id if active_contract else None,
+            category=LogCategory.NON_COMBAT,
+            event_type=LogEventType.PILOT_DISMISSED,
+            title=f"Увольнение пилота: {pilot.name}",
+            description=f"Пилот {pilot.name} ({pilot.pilot_type}) отвязан от техники и исключён из ростера отряда.",
+            sp_delta=0,
+            metadata={"pilot_id": pilot.id, "pilot_name": pilot.name, "pilot_type": pilot.pilot_type},
+        )
+
+        await db.delete(pilot)
+        await db.commit()
+
+        refreshed = (await db.execute(force_stmt)).scalar_one()
+        return refreshed
